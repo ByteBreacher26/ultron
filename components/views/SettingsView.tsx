@@ -1,0 +1,214 @@
+"use client";
+
+import { motion } from "framer-motion";
+import { Activity, Loader2, Power, RotateCcw, Volume2 } from "lucide-react";
+import { useState } from "react";
+import { GlassPanel } from "@/components/ultron/GlassPanel";
+import { PageHeader } from "@/components/ultron/PageHeader";
+import { ModeBadge, StepChip } from "@/components/ultron/StepChip";
+import { toast } from "@/components/ultron/Toast";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import type { ServiceStatus } from "@/lib/integrations/status";
+import { pop, stagger } from "@/lib/motion";
+import { actions, useUltron, type Settings } from "@/lib/store";
+import { fmtClock, fmtShortDate } from "@/lib/time";
+import { cn } from "@/lib/utils";
+
+const SECRET_KEYS = /key|token|secret|password|auth/i;
+
+function redact(input: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(input).map(([k, v]) => [k, SECRET_KEYS.test(k) ? "••••" : v]));
+}
+
+export function SettingsView({ statuses, voicePreview }: { statuses: ServiceStatus[]; voicePreview: string | null }) {
+  const settings = useUltron((s) => s.settings);
+  const log = useUltron((s) => s.actionLog);
+
+  return (
+    <div>
+      <PageHeader label="System" title="Settings" />
+
+      {/* Pause switch */}
+      <motion.div
+        variants={pop}
+        initial="hidden"
+        animate="show"
+        className={cn("glass mb-6 flex flex-wrap items-center gap-4 p-5", settings.paused ? "border-danger/60! bg-danger/10!" : "")}
+      >
+        <div className={cn("grid size-12 place-items-center rounded-2xl", settings.paused ? "bg-danger text-white" : "bg-white/10 text-white")}>
+          <Power className="size-6" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="font-display text-lg uppercase tracking-tight text-white">{settings.paused ? "Ultron is paused" : "Pause Ultron"}</div>
+          <p className="text-sm text-mist">Turns off every tool action — uploads, replies, meetings, calls. Chat still works.</p>
+        </div>
+        <Switch
+          checked={settings.paused}
+          onCheckedChange={(c) => {
+            actions.setSetting("paused", c);
+            toast(c ? "Ultron paused · all tools off" : "Ultron resumed", c ? "error" : "success");
+          }}
+          className="scale-150 data-checked:bg-danger!"
+          aria-label="Pause Ultron"
+        />
+      </motion.div>
+
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="space-y-6">
+          <GlassPanel label="Integrations" title="Connections">
+            <motion.div variants={stagger(0.04)} initial="hidden" animate="show" className="grid gap-3 sm:grid-cols-2">
+              {statuses.map((s) => (
+                <IntegrationCard key={s.id} s={s} />
+              ))}
+            </motion.div>
+          </GlassPanel>
+
+          <GlassPanel label="Audit" title="Action log" action={<span className="hud-label text-mist">{log.length} entries</span>}>
+            {log.length === 0 ? (
+              <p className="py-6 text-center text-sm text-mist">No tool calls yet. Everything Ultron does shows up here.</p>
+            ) : (
+              <div className="max-h-[420px] overflow-auto">
+                <table className="w-full min-w-[560px] text-left text-sm">
+                  <thead className="hud-label sticky top-0 bg-[#0c1222] text-mist">
+                    <tr>
+                      <th className="py-2 pr-3 font-normal">Time</th>
+                      <th className="py-2 pr-3 font-normal">Tool</th>
+                      <th className="py-2 pr-3 font-normal">Input</th>
+                      <th className="py-2 font-normal">Result</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {log.map((e) => (
+                      <tr key={e.id} className="border-t border-white/5 align-top">
+                        <td className="whitespace-nowrap py-2 pr-3 font-mono text-[11px] text-mist">
+                          {fmtShortDate(e.createdAt)} {fmtClock(e.createdAt)}
+                        </td>
+                        <td className="py-2 pr-3 font-mono text-xs text-ember-soft">{e.tool}</td>
+                        <td className="max-w-[240px] py-2 pr-3 font-mono text-[11px] text-[#C9D4EE]">
+                          <span className="line-clamp-2 break-all">{JSON.stringify(redact(e.input))}</span>
+                        </td>
+                        <td className={cn("py-2 text-xs", e.ok ? "text-[#C9D4EE]" : "text-danger")}>{e.result}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </GlassPanel>
+        </div>
+
+        <div className="space-y-6">
+          <GlassPanel label="Behaviour" title="Toggles">
+            <div className="space-y-1">
+              <Toggle k="allowUploads" label="Allow uploads" hint="Adds the YouTube upload permission at next sign-in. Every upload still needs approval." settings={settings} />
+              <Toggle k="autoSpeak" label="Auto-speak replies" hint="Ultron reads every answer aloud." settings={settings} />
+              <Toggle k="wakeWord" label="Wake word" hint="“Hey Ultron” while this tab is open (Phase 3)." settings={settings} />
+              <Toggle k="longTermMemory" label="Long-term memory" hint="Use saved memories in every chat." settings={settings} />
+            </div>
+          </GlassPanel>
+
+          <GlassPanel label="Voice" title="ElevenLabs">
+            <div className="space-y-4">
+              <div>
+                <div className="hud-label text-mist">Voice ID (from env)</div>
+                <div className="mt-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2 font-mono text-sm text-white">{voicePreview ?? "not set — ELEVENLABS_VOICE_ID"}</div>
+              </div>
+              <label className="block">
+                <div className="flex justify-between">
+                  <span className="hud-label text-mist">Speed</span>
+                  <span className="font-mono text-xs text-white">{settings.voiceSpeed.toFixed(2)}×</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.7}
+                  max={1.2}
+                  step={0.05}
+                  value={settings.voiceSpeed}
+                  onChange={(e) => actions.setSetting("voiceSpeed", Number(e.target.value))}
+                  className="mt-2 w-full accent-[#FF7A1A]"
+                />
+              </label>
+              <Button variant="secondary" className="w-full" onClick={() => toast("Test voice works once ElevenLabs is wired in Phase 3", "info")}>
+                <Volume2 /> Test voice
+              </Button>
+            </div>
+          </GlassPanel>
+
+          <GlassPanel label="Local data" title="Demo data">
+            <p className="mb-3 text-sm text-mist">Memories, tasks, watchlist, approvals and the action log are stored in this browser until Supabase is connected.</p>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                actions.resetDemo();
+                toast("Demo data reset", "info");
+              }}
+            >
+              <RotateCcw /> Reset demo data
+            </Button>
+          </GlassPanel>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Toggle({ k, label, hint, settings }: { k: keyof Settings; label: string; hint: string; settings: Settings }) {
+  const value = Boolean(settings[k]);
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-2xl p-2.5 transition hover:bg-white/5">
+      <div className="min-w-0 flex-1">
+        <div className="font-heading text-sm font-bold text-white">{label}</div>
+        <div className="text-xs text-mist">{hint}</div>
+      </div>
+      <Switch checked={value} onCheckedChange={(c) => actions.setSetting(k, c as never)} className="mt-1 data-checked:bg-ember!" />
+    </label>
+  );
+}
+
+function IntegrationCard({ s }: { s: ServiceStatus }) {
+  const [testing, setTesting] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [mode, setMode] = useState(s.mode);
+
+  const test = async () => {
+    setTesting(true);
+    try {
+      const r = await fetch(`/api/health/${s.id}`);
+      const j = (await r.json()) as { mode: "live" | "demo" | "error"; message: string };
+      setMode(j.mode);
+      setMsg(j.message);
+    } catch {
+      setMode("error");
+      setMsg("Network error — is the dev server running?");
+    }
+    setTesting(false);
+  };
+
+  return (
+    <motion.div variants={pop} className="flex flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="font-heading font-bold text-white">{s.label}</div>
+          <div className="hud-label mt-0.5 text-mist/80">Phase {s.phase}</div>
+        </div>
+        <ModeBadge mode={mode} />
+      </div>
+      <div className="mt-3 flex flex-wrap gap-1">
+        {s.missing.length === 0 ? (
+          <StepChip tone="green">Keys found</StepChip>
+        ) : (
+          s.missing.map((m) => (
+            <span key={m} className="rounded-md bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-mist">
+              {m}
+            </span>
+          ))
+        )}
+      </div>
+      {msg && <p className="mt-2 text-xs text-[#C9D4EE]">{msg}</p>}
+      <Button size="sm" variant="ghost" className="mt-3 self-start border border-white/15 text-white" onClick={test} disabled={testing}>
+        {testing ? <Loader2 className="animate-spin" /> : <Activity />} Test connection
+      </Button>
+    </motion.div>
+  );
+}

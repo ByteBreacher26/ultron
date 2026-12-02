@@ -1,0 +1,12 @@
+import { Brain, CandlestickChart, Cpu, ListTodo, Phone, Settings, Video, SquarePlay } from "lucide-react";
+
+export const NAV = [
+  { href: "/core", label: "Core", icon: Cpu },
+  { href: "/youtube", label: "YouTube", icon: SquarePlay },
+  { href: "/meetings", label: "Meetings", icon: Video },
+  { href: "/calls", label: "Calls", icon: Phone },
+  { href: "/stocks", label: "Stocks", icon: CandlestickChart },
+  { href: "/memory", label: "Memory", icon: Brain },
+  { href: "/tasks", label: "Tasks", icon: ListTodo },
+  { href: "/settings", label: "Settings", icon: Settings },
+] as const;
