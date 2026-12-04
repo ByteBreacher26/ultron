@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { requireSessionOrDemo } from "@/lib/auth-guard";
 import { CoreView } from "@/components/views/CoreView";
 import { getCalendar } from "@/lib/integrations/calendar";
 import { getCalls } from "@/lib/integrations/calls";
@@ -11,10 +12,13 @@ import { fmtTime } from "@/lib/time";
 
 async function CoreContent() {
   await connection();
+  const guard = await requireSessionOrDemo();
+  const accessToken = guard.ok ? guard.session?.accessToken : undefined;
+  const refreshToken = guard.ok ? guard.session?.refreshToken : undefined;
   const now = new Date();
   const [events, yt, calls] = await Promise.all([
-    getCalendar().listEvents({ from: now, to: new Date(now.getTime() + 7 * 86400000) }),
-    getYouTube().getOverview(),
+    getCalendar(accessToken, refreshToken).listEvents({ from: now, to: new Date(now.getTime() + 7 * 86400000) }),
+    getYouTube(accessToken, refreshToken).getOverview(),
     getCalls().getCallLog(),
   ]);
 
