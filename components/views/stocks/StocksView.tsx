@@ -155,10 +155,22 @@ function Detail({ d }: { d: Loaded }) {
 
   const analyse = async () => {
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 1100));
-    setNote(demoResearchNote(s.ticker, m, s.currency));
-    actions.log("analyse_stock", { ticker: s.ticker }, "Research note (demo template)");
-    setLoading(false);
+    try {
+      const res = await fetch("/api/stocks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticker: s.ticker, exchange: s.exchange }),
+      });
+      if (!res.ok) throw new Error("Analysis failed");
+      const data = (await res.json()) as { mode: IntegrationMode; note: ResearchNote };
+      setNote(data.note);
+      actions.log("analyse_stock", { ticker: s.ticker, exchange: s.exchange }, `Research note (${data.mode})`);
+    } catch {
+      setNote(demoResearchNote(s.ticker, m, s.currency));
+      actions.log("analyse_stock", { ticker: s.ticker }, "Research note (demo fallback)");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

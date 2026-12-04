@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { connection } from "next/server";
 import { CoreView } from "@/components/views/CoreView";
 import { getCalendar } from "@/lib/integrations/calendar";
@@ -8,7 +9,7 @@ import { summarize } from "@/lib/indicators";
 import { seedWatchlist } from "@/lib/seeds";
 import { fmtTime } from "@/lib/time";
 
-export default async function CorePage() {
+async function CoreContent() {
   await connection();
   const now = new Date();
   const [events, yt, calls] = await Promise.all([
@@ -40,5 +41,13 @@ export default async function CorePage() {
         views28,
       }}
     />
+  );
+}
+
+export default function CorePage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading ULTRON...</div>}>
+      <CoreContent />
+    </Suspense>
   );
 }

@@ -29,10 +29,10 @@ const TICKS = Array.from({ length: 72 }, (_, i) => {
   const r1 = long ? 112 : 117;
   const r2 = 124;
   return {
-    x1: C + Math.cos(a) * r1,
-    y1: C + Math.sin(a) * r1,
-    x2: C + Math.cos(a) * r2,
-    y2: C + Math.sin(a) * r2,
+    x1: Number((C + Math.cos(a) * r1).toFixed(2)),
+    y1: Number((C + Math.sin(a) * r1).toFixed(2)),
+    x2: Number((C + Math.cos(a) * r2).toFixed(2)),
+    y2: Number((C + Math.sin(a) * r2).toFixed(2)),
     long,
   };
 });

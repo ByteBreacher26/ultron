@@ -17,6 +17,12 @@ import { Toaster } from "./Toast";
 import { UltronCore } from "./UltronCore";
 
 export function AppShell({ anyLive, children }: { anyLive: boolean; children: React.ReactNode }) {
+  useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  }, []);
+
   return (
     <>
       <Background />

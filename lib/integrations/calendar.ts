@@ -1,10 +1,13 @@
 import "server-only";
+import { google } from "googleapis";
+import { createGoogleOAuthClient } from "@/lib/auth-guard";
 import type { CalendarEvent, IntegrationMode } from "@/lib/types";
 import { mockEvents } from "./mocks/calendar";
 
 export interface CalendarAdapter {
   mode: IntegrationMode;
   listEvents(range: { from: Date; to: Date }): Promise<CalendarEvent[]>;
+  createEvent?(input: { title: string; start: string; end?: string; guests?: string[] }): Promise<{ ok: boolean; id?: string }>;
 }
 
 const mock: CalendarAdapter = {
@@ -12,9 +15,51 @@ const mock: CalendarAdapter = {
   async listEvents({ from, to }) {
     return mockEvents().filter((e) => new Date(e.end) >= from && new Date(e.start) <= to);
   },
+  async createEvent() {
+    return { ok: true, id: `demo-evt-${Date.now()}` };
+  },
 };
 
-// Phase 4 adds the live Google Calendar v3 adapter.
-export function getCalendar(): CalendarAdapter {
-  return mock;
+export function getCalendar(accessToken?: string, refreshToken?: string): CalendarAdapter {
+  if (!accessToken && !refreshToken) return mock;
+
+  const auth = createGoogleOAuthClient(accessToken, refreshToken);
+  const cal = google.calendar({ version: "v3", auth });
+
+  return {
+    mode: "live",
+    async listEvents({ from, to }) {
+      const res = await cal.events.list({
+        calendarId: "primary",
+        timeMin: from.toISOString(),
+        timeMax: to.toISOString(),
+        singleEvents: true,
+        orderBy: "startTime",
+        maxResults: 25,
+      });
+
+      return (res.data.items ?? []).map((e) => ({
+        id: e.id ?? String(Math.random()),
+        title: e.summary ?? "Untitled meeting",
+        start: e.start?.dateTime ?? e.start?.date ?? from.toISOString(),
+        end: e.end?.dateTime ?? e.end?.date ?? to.toISOString(),
+        meetUrl: e.hangoutLink ?? e.conferenceData?.entryPoints?.[0]?.uri ?? undefined,
+        attendees: (e.attendees ?? []).map((a) => a.email ?? "").filter(Boolean),
+      }));
+    },
+    async createEvent({ title, start, end, guests }) {
+      const startIso = new Date(start).toISOString();
+      const endIso = end ? new Date(end).toISOString() : new Date(new Date(start).getTime() + 30 * 60_000).toISOString();
+      const res = await cal.events.insert({
+        calendarId: "primary",
+        requestBody: {
+          summary: title,
+          start: { dateTime: startIso },
+          end: { dateTime: endIso },
+          attendees: guests?.map((email) => ({ email })),
+        },
+      });
+      return { ok: true, id: res.data.id ?? undefined };
+    },
+  };
 }

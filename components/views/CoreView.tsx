@@ -9,11 +9,11 @@ import { ModeBadge } from "@/components/ultron/StepChip";
 import { toast } from "@/components/ultron/Toast";
 import { UltronCore, type CoreState } from "@/components/ultron/UltronCore";
 import { Switch } from "@/components/ui/switch";
-import { demoReply } from "@/lib/demo-brain";
 import { pop, stagger } from "@/lib/motion";
 import { actions, useUltron } from "@/lib/store";
 import { fmtRelative } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { getSpeechRecognition, readAnalyserLevel, speakText, type SpeechRecognitionLike } from "@/lib/voice";
 
 interface TodayData {
   nextMeeting?: { title: string; time: string; start: string };
@@ -43,11 +43,22 @@ export function CoreView({ today }: { today: TodayData }) {
   const [history, setHistory] = useState<Turn[]>([]);
   const [text, setText] = useState("");
   const timers = useRef<number[]>([]);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const speakAbortRef = useRef<AbortController | null>(null);
+  const recRef = useRef<SpeechRecognitionLike | null>(null);
+  const mediaRef = useRef<{ recorder: MediaRecorder; stream: MediaStream } | null>(null);
 
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  useEffect(() => () => {
+    timers.current.forEach(clearTimeout);
+    speakAbortRef.current?.abort();
+    recRef.current?.abort();
+    mediaRef.current?.stream.getTracks().forEach((t) => t.stop());
+  }, []);
   const later = (fn: () => void, ms: number) => timers.current.push(window.setTimeout(fn, ms));
 
-  const send = (raw: string) => {
+  const memories = useUltron((s) => s.memories);
+
+  const send = async (raw: string) => {
     const msg = raw.trim();
     if (!msg || core === "thinking") return;
     timers.current.forEach(clearTimeout);
@@ -56,44 +67,244 @@ export function CoreView({ today }: { today: TodayData }) {
     setYou(msg);
     setReply("");
     setCore("thinking");
-    setHistory((h) => [...h, { role: "you", text: msg }]);
+    const nextHistory: Turn[] = [...history, { role: "you", text: msg }];
+    setHistory(nextHistory);
 
-    const answer = settings.paused
-      ? "Ultron paused hai. Settings mein jaake Pause switch off karo, phir main kaam shuru karta hoon."
-      : demoReply(msg, {
-          nextMeeting: today.nextMeeting,
-          scheduledVideo: today.scheduledVideo,
-          subscribers: today.subscribers,
-          views28: today.views28,
-          missedCalls: today.missedCalls,
-          topMove: today.topMove,
-          pendingApprovals: pending,
-          openTasks: tasks.filter((t) => !t.done).length,
-        });
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: msg,
+          history: nextHistory.slice(-10),
+          memories,
+          tasks,
+          paused: settings.paused,
+          longTermMemory: settings.longTermMemory,
+          today: {
+            nextMeeting: today.nextMeeting,
+            scheduledVideo: today.scheduledVideo,
+            subscribers: today.subscribers,
+            views28: today.views28,
+            missedCalls: today.missedCalls,
+            topMove: today.topMove,
+            pendingApprovals: pending,
+          },
+        }),
+      });
 
-    later(() => {
-      setReply(answer);
-      setHistory((h) => [...h, { role: "ultron", text: answer }]);
-      if (!settings.paused) actions.log("chat (demo)", { message: msg }, "Answered from demo brain");
-      const speakMs = answer.split(/\s+/).length * (1000 / 14) + 600;
-      if (settings.muted || !settings.autoSpeak) {
+      if (!res.ok || !res.body) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        toast(errData.error ?? `Chat error (${res.status})`, "error");
+        setCore("idle");
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let fullReply = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const ev = JSON.parse(line) as {
+            type: string;
+            delta?: string;
+            message?: string;
+            approval?: { tool: string; summary: string; payload: Record<string, unknown> };
+            entry?: { tool: string; input: Record<string, unknown>; result: string; ok: boolean };
+            action?: { type: string; key?: string; value?: string; id?: string; title?: string; dueAt?: string };
+          };
+
+          if (ev.type === "text" && ev.delta) {
+            fullReply += ev.delta;
+            setReply(fullReply);
+          } else if (ev.type === "approval_required" && ev.approval) {
+            actions.requestApproval({
+              tool: ev.approval.tool,
+              title: ev.approval.tool.replace(/_/g, " "),
+              summary: ev.approval.summary,
+              payload: ev.approval.payload,
+            });
+            toast("Approval required — check the bell", "info");
+          } else if (ev.type === "action_log" && ev.entry) {
+            actions.log(ev.entry.tool, ev.entry.input, ev.entry.result, ev.entry.ok);
+          } else if (ev.type === "client_action" && ev.action) {
+            if (ev.action.type === "add_memory" && ev.action.key && ev.action.value) {
+              actions.addMemory(ev.action.key, ev.action.value);
+            } else if (ev.action.type === "delete_memory" && ev.action.id) {
+              actions.deleteMemory(ev.action.id);
+            } else if (ev.action.type === "add_task" && ev.action.title) {
+              actions.addTask(ev.action.title, ev.action.dueAt, "chat");
+            }
+          } else if (ev.type === "memory_suggestion") {
+            const s = (ev as unknown as { suggestion?: { key: string; value: string } }).suggestion;
+            if (s) {
+              actions.addMemory(s.key, s.value);
+              toast(`Saved memory: ${s.key} → ${s.value}`, "success");
+            }
+          } else if (ev.type === "error") {
+            toast(ev.message ?? "Chat error", "error");
+          }
+        }
+      }
+
+      if (fullReply) {
+        setHistory((h) => [...h, { role: "ultron", text: fullReply }]);
+      }
+      if (!fullReply || settings.muted || !settings.autoSpeak) {
         setCore("idle");
       } else {
+        speakAbortRef.current?.abort();
+        const ac = new AbortController();
+        speakAbortRef.current = ac;
         setCore("speaking");
-        later(() => setCore("idle"), speakMs);
+        const ttsRes = await speakText(
+          fullReply,
+          settings.voiceSpeed,
+          (a) => {
+            analyserRef.current = a;
+          },
+          ac.signal,
+        );
+        if (ttsRes.error) toast(ttsRes.error, "error");
+        setCore("idle");
       }
-    }, 1100);
+    } catch {
+      toast("Network error reaching /api/chat", "error");
+      setCore("idle");
+    }
   };
 
-  const onMic = () => {
+  const onMic = async () => {
     if (core === "listening") {
+      recRef.current?.stop();
+      mediaRef.current?.recorder.stop();
       setCore("idle");
       return;
     }
-    setCore("listening");
-    toast("Mic visual only · voice input arrives in Phase 3", "info");
-    later(() => setCore((c) => (c === "listening" ? "idle" : c)), 3500);
+
+    speakAbortRef.current?.abort();
+    const Rec = getSpeechRecognition();
+    if (Rec) {
+      const rec = new Rec();
+      rec.lang = "en-IN";
+      rec.continuous = false;
+      rec.interimResults = true;
+      recRef.current = rec;
+      let finalText = "";
+      let lastHeard = "";
+      rec.onresult = (ev) => {
+        let interim = "";
+        for (let i = 0; i < ev.results.length; i++) {
+          const r = ev.results[i];
+          if (r.isFinal) finalText += r[0].transcript;
+          else interim += r[0].transcript;
+        }
+        lastHeard = (finalText || interim).trim();
+        setYou(lastHeard);
+      };
+      rec.onerror = (ev) => {
+        if (ev.error !== "aborted") toast(`Mic error: ${ev.error}`, "error");
+        setCore("idle");
+      };
+      rec.onend = () => {
+        recRef.current = null;
+        if (lastHeard) send(lastHeard);
+        else setCore((c) => (c === "listening" ? "idle" : c));
+      };
+      setCore("listening");
+      rec.start();
+      return;
+    }
+
+    // Fallback: record audio and send to /api/stt
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ctx = new AudioContext();
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      analyserRef.current = analyser;
+
+      const chunks: BlobPart[] = [];
+      const recorder = new MediaRecorder(stream);
+      mediaRef.current = { recorder, stream };
+      recorder.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
+      recorder.onstop = async () => {
+        analyserRef.current = null;
+        stream.getTracks().forEach((t) => t.stop());
+        ctx.close().catch(() => {});
+        mediaRef.current = null;
+        const blob = new Blob(chunks, { type: "audio/webm" });
+        const form = new FormData();
+        form.append("audio", blob, "audio.webm");
+        const r = await fetch("/api/stt", { method: "POST", body: form });
+        const data = (await r.json()) as { text?: string; error?: string };
+        if (data.text?.trim()) send(data.text.trim());
+        else {
+          if (data.error) toast(data.error, "info");
+          setCore("idle");
+        }
+      };
+      setCore("listening");
+      recorder.start();
+    } catch {
+      toast("Microphone permission denied or unavailable", "error");
+      setCore("idle");
+    }
   };
+
+  // Wake word ("Hey Ultron") continuous listener when toggled on.
+  useEffect(() => {
+    if (!settings.wakeWord) return;
+    const Rec = getSpeechRecognition();
+    if (!Rec) return;
+    let active = true;
+    const rec = new Rec();
+    rec.lang = "en-IN";
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.onresult = (ev) => {
+      const last = ev.results[ev.results.length - 1]?.[0]?.transcript ?? "";
+      const lower = last.toLowerCase();
+      const wakes = ["hey ultron", "hey altron", "hey ultra", "he ultron", "a ultron"];
+      const wake = wakes.find((w) => lower.includes(w));
+      const idx = wake ? lower.indexOf(wake) : -1;
+      if (idx !== -1 && wake) {
+        const after = last.slice(idx + wake.length).trim();
+        if (after) send(after);
+        else onMic();
+      }
+    };
+    rec.onend = () => {
+      if (active) {
+        try {
+          rec.start();
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+    try {
+      rec.start();
+    } catch {
+      /* ignore */
+    }
+    return () => {
+      active = false;
+      rec.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.wakeWord]);
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -101,14 +312,14 @@ export function CoreView({ today }: { today: TodayData }) {
         {/* Orb */}
         <div className="relative mt-2 flex w-full justify-center">
           <div className="absolute left-0 top-2 hidden sm:block">
-            <ModeBadge mode="demo" />
+            <ModeBadge mode="live" />
           </div>
           <motion.div
             initial={{ opacity: 0, scale: 0.8 }}
             animate={{ opacity: 1, scale: 1, transition: { type: "spring", stiffness: 140, damping: 18 } }}
             className="aspect-square w-[min(78vw,430px)]"
           >
-            <UltronCore state={core} size="100%" />
+            <UltronCore state={core} size="100%" getLevel={() => readAnalyserLevel(analyserRef.current)} />
           </motion.div>
           <div className="hud-label absolute bottom-1 left-1/2 -translate-x-1/2 text-ion">
             {core === "idle" ? "Standing by" : core === "listening" ? "Listening…" : core === "thinking" ? "Processing" : "Speaking"}

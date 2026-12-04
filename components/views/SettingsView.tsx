@@ -1,4 +1,5 @@
 "use client";
+import { signIn } from "next-auth/react";
 
 import { motion } from "framer-motion";
 import { Activity, Loader2, Power, RotateCcw, Volume2 } from "lucide-react";
@@ -14,6 +15,7 @@ import { pop, stagger } from "@/lib/motion";
 import { actions, useUltron, type Settings } from "@/lib/store";
 import { fmtClock, fmtShortDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { speakText } from "@/lib/voice";
 
 const SECRET_KEYS = /key|token|secret|password|auth/i;
 
@@ -102,6 +104,23 @@ export function SettingsView({ statuses, voicePreview }: { statuses: ServiceStat
           <GlassPanel label="Behaviour" title="Toggles">
             <div className="space-y-1">
               <Toggle k="allowUploads" label="Allow uploads" hint="Adds the YouTube upload permission at next sign-in. Every upload still needs approval." settings={settings} />
+              <div className="pt-2">
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  onClick={() => {
+                 const params = settings.allowUploads
+                   ? {
+                       scope:
+                         "openid email profile https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/youtube.upload",
+                     }
+                   : undefined;
+                 void signIn("google", { callbackUrl: "/settings" }, params);
+               }}
+                >
+                  Sign in with Google
+                </Button>
+              </div>
               <Toggle k="autoSpeak" label="Auto-speak replies" hint="Ultron reads every answer aloud." settings={settings} />
               <Toggle k="wakeWord" label="Wake word" hint="“Hey Ultron” while this tab is open (Phase 3)." settings={settings} />
               <Toggle k="longTermMemory" label="Long-term memory" hint="Use saved memories in every chat." settings={settings} />
@@ -129,7 +148,15 @@ export function SettingsView({ statuses, voicePreview }: { statuses: ServiceStat
                   className="mt-2 w-full accent-[#FF7A1A]"
                 />
               </label>
-              <Button variant="secondary" className="w-full" onClick={() => toast("Test voice works once ElevenLabs is wired in Phase 3", "info")}>
+              <Button
+                variant="secondary"
+                className="w-full"
+                onClick={async () => {
+                  const res = await speakText("Namaste Boss, Ultron voice system online hai.", settings.voiceSpeed, () => {});
+                  if (res.error) toast(res.error, "error");
+                  else toast(res.mode === "live" ? "Playing ElevenLabs voice" : "Playing browser voice (DEMO)", "success");
+                }}
+              >
                 <Volume2 /> Test voice
               </Button>
             </div>

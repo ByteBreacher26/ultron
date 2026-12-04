@@ -1,27 +1,84 @@
 # ULTRON
 
-A personal, voice-first AI command center for a content creator.
+A personal, voice-first AI command center for a content creator. Runs fully in **DEMO MODE** with zero API keys, and switches each module to **LIVE** automatically as you add keys to `.env.local`.
 
-> **Status: Phase 1 of 8 — UI only.** Every screen works in **DEMO MODE** with mock data. No API keys are needed yet.
-> The full beginner setup guide (getting keys, Google OAuth, deploying to Vercel, troubleshooting) comes in Phase 8.
+---
 
-## Run it
+## 1. Quick Start (Local)
 
-1. Install [Node.js LTS](https://nodejs.org).
-2. `npm install`
-3. `npm run dev`
-4. Open http://localhost:3000
+1. Install **Node.js LTS** (v20+) from [nodejs.org](https://nodejs.org).
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+3. Copy `.env.example` to `.env.local`:
+   ```bash
+   cp .env.example .env.local
+   ```
+4. Start the dev server:
+   ```bash
+   npm run dev
+   ```
+5. Open [http://localhost:3000](http://localhost:3000).
 
-Optional: copy `.env.example` to `.env.local`. Each key you add will switch that module from DEMO to LIVE once its phase is built. Settings → Connections shows what's missing.
+---
 
-## Screens
+## 2. Getting Your API Keys
 
-Core (orb + chat) · YouTube · Meetings · Calls · Stocks (research only) · Memory · Tasks & Briefing · Settings
+Every key is optional. Without keys, that module stays in **DEMO MODE**.
 
-## Where things live
+### Core Auth (Required if enabling Google Sign-In)
+- `AUTH_SECRET`: Run `npx auth secret` and paste the generated string.
+- `ALLOWED_EMAIL`: Your single Google email address (only this account can sign in).
+- `NEXT_PUBLIC_APP_URL`: `http://localhost:3000` locally, or `https://<your-app>.vercel.app` in production.
 
-- `components/ultron/` — design system: `UltronCore` orb, `GlassPanel`, `ScreenCard`, `HudBar`, `Toast`, `Caption`, `ApprovalCard`, app shell
-- `components/views/` — one view per screen
-- `lib/integrations/` — one adapter per service (mock now, live in later phases); `mocks/` holds the demo data
-- `lib/store.ts` — local state (memories, tasks, watchlist, approvals, action log) in browser storage
-- `lib/indicators.ts` — SMA / RSI computed in code
+### Brain — Google Gemini
+1. Go to [Google AI Studio](https://aistudio.google.com/apikey) and create an API key.
+2. Set `GEMINI_API_KEY` in `.env.local`.
+3. Set `GEMINI_MODEL=gemini-2.5-flash` (or the current recommended Flash model shown in AI Studio).
+
+### Voice — ElevenLabs
+1. Go to [ElevenLabs API Keys](https://elevenlabs.io/app/settings/api-keys) and create a key with **Text to Speech** and **Speech to Text** permissions.
+2. Copy a Voice ID from the **Voices** page (`…` menu → Copy voice ID).
+3. Set `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, and `ELEVENLABS_MODEL_ID=eleven_multilingual_v2`.
+
+### Google OAuth (YouTube + Calendar)
+1. Open [Google Cloud Console](https://console.cloud.google.com/) → **APIs & Services → Library** and enable:
+   - **YouTube Data API v3**
+   - **YouTube Analytics API**
+   - **Google Calendar API**
+2. Go to **OAuth consent screen**, set it to **External**, and add your `ALLOWED_EMAIL` under **Test users**.
+3. Go to **Credentials → Create Credentials → OAuth client ID** (Application type: **Web application**).
+4. Add these **Authorized redirect URIs**:
+   - `http://localhost:3000/api/auth/callback/google`
+   - `https://<your-app>.vercel.app/api/auth/callback/google`
+5. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env.local`.
+
+### Memory & Tasks — Supabase (Optional)
+1. Create a project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor** and run [`supabase/schema.sql`](supabase/schema.sql) to create all 7 tables with Row Level Security.
+3. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (server-only).
+
+### Meetings Bot — Recall.ai (Optional)
+- Set `RECALL_API_KEY` and `RECALL_REGION` (e.g. `us-west-2`).
+
+### Stocks Research — Alpha Vantage (Optional)
+- Set `MARKET_PROVIDER=alphavantage` and `MARKET_API_KEY`.
+
+---
+
+## 3. Deploy to Vercel
+
+1. Push your repo to GitHub and import it in [Vercel](https://vercel.com).
+2. Add the same environment variables from `.env.local` in **Project Settings → Environment Variables** (update `NEXT_PUBLIC_APP_URL` to your `https://<your-app>.vercel.app` URL).
+3. Deploy.
+
+---
+
+## 4. Troubleshooting
+
+- **`redirect_uri_mismatch`**: Make sure `http://localhost:3000/api/auth/callback/google` (and your Vercel callback URL) is listed verbatim in Google Cloud Console → Credentials → Authorized redirect URIs.
+- **`403 accessNotConfigured`**: Enable **YouTube Data API v3**, **YouTube Analytics API**, and **Google Calendar API** in Google Cloud Console, and wait 1–2 minutes.
+- **`429` (Rate / Quota Limit)**: You hit the free-tier rate limit for Gemini, ElevenLabs, or Alpha Vantage. Wait a minute and retry.
+- **"Voice not available for free users"**: Some ElevenLabs community/library voices require a paid tier. Pick a default premade voice ID from your ElevenLabs Voices page.
+- **Mic not working**: Browsers block microphone access on insecure `http://` origins. Always use `http://localhost:3000` locally or `https://` in production.

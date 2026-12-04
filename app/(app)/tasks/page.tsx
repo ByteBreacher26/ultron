@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { connection } from "next/server";
 import { TasksView } from "@/components/views/TasksView";
 import { summarize } from "@/lib/indicators";
@@ -8,7 +9,7 @@ import { getYouTube } from "@/lib/integrations/youtube";
 import { seedWatchlist } from "@/lib/seeds";
 import { fmtTime, isTodayIST } from "@/lib/time";
 
-export default async function TasksPage() {
+async function TasksContent() {
   await connection();
   const now = new Date();
   const [events, yt, calls, moves] = await Promise.all([
@@ -16,7 +17,10 @@ export default async function TasksPage() {
     getYouTube().getOverview(),
     getCalls().getCallLog(),
     Promise.all(
-      seedWatchlist().map(async (w) => ({ ticker: w.ticker, pct: summarize((await getMarket().getSnapshot(w.ticker, w.exchange)).candles).changePct })),
+      seedWatchlist().map(async (w) => ({
+        ticker: w.ticker,
+        pct: summarize((await getMarket().getSnapshot(w.ticker, w.exchange)).candles).changePct,
+      })),
     ),
   ]);
   const last28 = yt.daily.slice(-28);
@@ -34,5 +38,13 @@ export default async function TasksPage() {
         moves,
       }}
     />
+  );
+}
+
+export default function TasksPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading ULTRON...</div>}>
+      <TasksContent />
+    </Suspense>
   );
 }

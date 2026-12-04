@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { requireSessionOrDemo } from "@/lib/auth-guard";
 import { summarize } from "@/lib/indicators";
 import { getMarket } from "@/lib/integrations/market";
+import { generateNeutralResearchNote } from "@/lib/stock-analysis";
 
 // Research data only — this route never places orders.
 const Query = z.object({
@@ -14,7 +16,8 @@ const Query = z.object({
 });
 
 export async function GET(req: Request) {
-  // Phase 4 adds the session check (only ALLOWED_EMAIL).
+  const guard = await requireSessionOrDemo();
+  if (!guard.ok) return guard.response;
   const params = Object.fromEntries(new URL(req.url).searchParams);
   const parsed = Query.safeParse(params);
   if (!parsed.success) {
@@ -26,5 +29,36 @@ export async function GET(req: Request) {
     return NextResponse.json({ mode: market.mode, snapshot, summary: summarize(snapshot.candles) });
   } catch {
     return NextResponse.json({ error: "Market data provider unavailable" }, { status: 502 });
+  }
+}
+
+export async function POST(req: Request) {
+  const guard = await requireSessionOrDemo();
+  if (!guard.ok) return guard.response;
+
+  const body = await req.json().catch(() => ({}));
+  const parsed = Query.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Bad request" }, { status: 400 });
+  }
+
+  const market = getMarket();
+  try {
+    const snapshot = await market.getSnapshot(parsed.data.ticker, parsed.data.exchange);
+    const summary = summarize(snapshot.candles);
+    const analysis = await generateNeutralResearchNote(
+      snapshot.ticker,
+      snapshot.exchange,
+      summary,
+      snapshot.currency,
+    );
+    return NextResponse.json({
+      mode: analysis.mode,
+      disclaimer: "Research only · Not financial advice",
+      summary,
+      note: analysis.note,
+    });
+  } catch {
+    return NextResponse.json({ error: "Stock analysis failed" }, { status: 502 });
   }
 }

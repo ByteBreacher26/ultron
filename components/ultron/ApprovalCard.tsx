@@ -29,9 +29,31 @@ export function ApprovalCard({ approval, onDecided }: { approval: ApprovalReques
 
   const editable = Object.entries(draft).filter(([, v]) => typeof v === "string");
 
-  const decide = (status: "approved" | "cancelled") => {
+  const decide = async (status: "approved" | "cancelled") => {
     actions.decideApproval(approval.id, status);
-    toast(status === "approved" ? `${approval.title} approved · demo mode` : `${approval.title} cancelled`, status === "approved" ? "success" : "info");
+    try {
+      const res = await fetch("/api/approvals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: approval.id,
+          tool: approval.tool,
+          decision: status,
+          payload: approval.payload,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string; logEntry?: { tool: string; input: Record<string, unknown>; result: string; ok: boolean } };
+      if (!res.ok) {
+        toast(data.error ?? "Approval failed", "error");
+        return;
+      }
+      if (data.logEntry) {
+        actions.log(data.logEntry.tool, data.logEntry.input, data.logEntry.result, data.logEntry.ok);
+      }
+      toast(status === "approved" ? `${approval.title} approved` : `${approval.title} cancelled`, status === "approved" ? "success" : "info");
+    } catch {
+      toast("Network error while processing approval", "error");
+    }
     onDecided?.(status);
   };
 
