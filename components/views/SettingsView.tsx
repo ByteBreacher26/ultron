@@ -124,6 +124,20 @@ export function SettingsView({ statuses, voicePreview }: { statuses: ServiceStat
                 >
                   Sign in with Google
                 </Button>
+                <Button
+                  variant="secondary"
+                  className="mt-2 w-full"
+                  onClick={() => {
+                    const baseScope =
+                      "openid email profile https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/calendar.events";
+                    const uploadScope = settings.allowUploads ? " https://www.googleapis.com/auth/youtube.upload" : "";
+                    const gmailScopes =
+                      " https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose";
+                    void signIn("google", { callbackUrl: "/settings" }, { scope: baseScope + uploadScope + gmailScopes });
+                  }}
+                >
+                  Connect Gmail (Read + Drafts only)
+                </Button>
               </div>
               <Toggle k="autoSpeak" label="Auto-speak replies" hint="Ultron reads every answer aloud." settings={settings} />
               <Toggle k="wakeWord" label="Wake word" hint="“Hey Ultron” while this tab is open (Phase 3)." settings={settings} />

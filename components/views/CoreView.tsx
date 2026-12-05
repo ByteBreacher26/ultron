@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { CalendarClock, CandlestickChart, Clapperboard, Ear, Mic, PhoneMissed, Send, ShieldAlert, Volume2, VolumeX } from "lucide-react";
+import { CalendarClock, CandlestickChart, Clapperboard, Ear, Mail, Mic, PhoneMissed, Send, ShieldAlert, Volume2, VolumeX } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Caption } from "@/components/ultron/Caption";
@@ -23,6 +23,8 @@ interface TodayData {
   topMove?: { ticker: string; pct: number };
   subscribers: number;
   views28: number;
+  inboxUnread?: number;
+  inboxTopImportant?: { threadId: string; from: string; subject: string }[];
 }
 
 const CHIPS = ["Aaj ka briefing", "Channel analytics", "Next meeting", "Watchlist update", "Video idea do"];
@@ -434,6 +436,17 @@ export function CoreView({ today }: { today: TodayData }) {
             sub={today.topMove?.ticker ?? ""}
           />
           <TodayCard href="#approvals" icon={<ShieldAlert />} label="Pending approvals" value={String(pending)} sub={pending ? "Tap the bell to review" : "All clear"} accent={pending > 0} />
+          <TodayCard
+            href="/mail"
+            icon={<Mail />}
+            label="Inbox"
+            value={`${today.inboxUnread ?? 0} unread`}
+            sub={
+              today.inboxTopImportant && today.inboxTopImportant.length > 0
+                ? today.inboxTopImportant.map((m) => `${m.from}: ${m.subject}`).join(" · ")
+                : "Inbox clear"
+            }
+          />
         </motion.div>
       </div>
     </div>

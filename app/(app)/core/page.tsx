@@ -4,6 +4,7 @@ import { requireSessionOrDemo } from "@/lib/auth-guard";
 import { CoreView } from "@/components/views/CoreView";
 import { getCalendar } from "@/lib/integrations/calendar";
 import { getCalls } from "@/lib/integrations/calls";
+import { getGmail } from "@/lib/integrations/gmail";
 import { getMarket } from "@/lib/integrations/market";
 import { getYouTube } from "@/lib/integrations/youtube";
 import { summarize } from "@/lib/indicators";
@@ -16,10 +17,13 @@ async function CoreContent() {
   const accessToken = guard.ok ? guard.session?.accessToken : undefined;
   const refreshToken = guard.ok ? guard.session?.refreshToken : undefined;
   const now = new Date();
-  const [events, yt, calls] = await Promise.all([
+  const [events, yt, calls, unreadMail] = await Promise.all([
     getCalendar(accessToken, refreshToken).listEvents({ from: now, to: new Date(now.getTime() + 7 * 86400000) }),
     getYouTube(accessToken, refreshToken).getOverview(),
     getCalls().getCallLog(),
+    getGmail(accessToken, refreshToken)
+      .listUnread({ max: 15 })
+      .catch(() => []),
   ]);
 
   const moves = await Promise.all(
@@ -43,6 +47,11 @@ async function CoreContent() {
         topMove,
         subscribers: yt.channel.subscribers,
         views28,
+        inboxUnread: unreadMail.length,
+        inboxTopImportant: unreadMail
+          .filter((m) => m.category === "important" || m.category === "brand_deal" || m.category === "needs_reply")
+          .slice(0, 3)
+          .map((m) => ({ threadId: m.threadId, from: m.from.split("<")[0].trim(), subject: m.subject })),
       }}
     />
   );
