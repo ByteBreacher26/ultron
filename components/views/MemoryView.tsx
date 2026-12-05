@@ -1,8 +1,8 @@
-"use client";
+﻿"use client";
 
 import { AnimatePresence, motion } from "framer-motion";
 import { Brain, Check, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { GlassPanel } from "@/components/ultron/GlassPanel";
 import { PageHeader } from "@/components/ultron/PageHeader";
 import { toast } from "@/components/ultron/Toast";
@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { pop, stagger } from "@/lib/motion";
 import { actions, useUltron } from "@/lib/store";
-import type { MemoryItem } from "@/lib/types";
+import type { IntegrationMode, MemoryItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const SUGGESTIONS = [
@@ -20,18 +20,94 @@ const SUGGESTIONS = [
 ];
 
 export function MemoryView() {
-  const memories = useUltron((s) => s.memories);
+  const localMemories = useUltron((s) => s.memories);
   const enabled = useUltron((s) => s.settings.longTermMemory);
+  const [memories, setMemories] = useState<MemoryItem[]>(localMemories);
+  const [mode, setMode] = useState<IntegrationMode>("demo");
   const [k, setK] = useState("");
   const [v, setV] = useState("");
   const [suggestions, setSuggestions] = useState(SUGGESTIONS);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/memory")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { mode?: IntegrationMode; items?: MemoryItem[] } | null) => {
+        if (cancelled || !data) return;
+        if (data.mode) setMode(data.mode);
+        if (data.mode === "live" && Array.isArray(data.items)) {
+          setMemories(data.items);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleAdd(key: string, value: string) {
+    if (mode !== "live") {
+      actions.addMemory(key, value);
+      setMemories((prev) => [{ id: crypto.randomUUID(), key, value, createdAt: new Date().toISOString() }, ...prev]);
+      toast("Memory saved");
+      return;
+    }
+    const res = await fetch("/api/memory", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key, value }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.error ?? "Failed to save memory", "error");
+      return;
+    }
+    if (data.item) setMemories((prev) => [...prev, data.item]);
+    toast("Memory saved to Supabase");
+  }
+
+  async function handleUpdate(id: string, key: string, value: string) {
+    if (mode !== "live") {
+      actions.updateMemory(id, key, value);
+      setMemories((prev) => prev.map((m) => (m.id === id ? { ...m, key, value } : m)));
+      toast("Memory updated");
+      return;
+    }
+    const res = await fetch("/api/memory", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, key, value }),
+    });
+    if (!res.ok) {
+      toast("Failed to update memory", "error");
+      return;
+    }
+    setMemories((prev) => prev.map((m) => (m.id === id ? { ...m, key, value } : m)));
+    toast("Memory updated");
+  }
+
+  async function handleDelete(id: string) {
+    if (mode !== "live") {
+      actions.deleteMemory(id);
+      setMemories((prev) => prev.filter((m) => m.id !== id));
+      toast("Memory deleted", "info");
+      return;
+    }
+    const res = await fetch(`/api/memory?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (!res.ok) {
+      toast("Failed to delete memory", "error");
+      return;
+    }
+    setMemories((prev) => prev.filter((m) => m.id !== id));
+    toast("Memory deleted", "info");
+  }
 
   return (
     <div>
       <PageHeader
         label="Module · Memory"
         title="Long-term Memory"
-        mode="demo"
+        mode={mode}
         action={
           <label className="glass flex items-center gap-3 rounded-full! px-4 py-2">
             <Brain className={cn("size-4", enabled ? "text-ember" : "text-mist")} />
@@ -46,19 +122,18 @@ export function MemoryView() {
           <motion.div variants={stagger(0.03)} initial="hidden" animate="show" className="flex flex-wrap gap-2.5">
             <AnimatePresence>
               {memories.map((m) => (
-                <Chip key={m.id} m={m} />
+                <Chip key={m.id} m={m} onUpdate={handleUpdate} onDelete={handleDelete} />
               ))}
             </AnimatePresence>
           </motion.div>
 
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               if (!k.trim() || !v.trim()) return;
-              actions.addMemory(k.trim(), v.trim());
+              await handleAdd(k.trim(), v.trim());
               setK("");
               setV("");
-              toast("Memory saved");
             }}
             className="mt-5 flex flex-col gap-2 border-t border-white/10 pt-5 sm:flex-row"
           >
@@ -69,7 +144,7 @@ export function MemoryView() {
             </Button>
           </form>
           <p className="mt-3 text-xs text-mist">
-            Memories are added to Ultron&apos;s system prompt. When there are many, only the most relevant ones for each message are used. Stored in this browser now; Supabase in Phase 5.
+            Memories are added to Ultron&apos;s system prompt. When there are many, only the most relevant ones for each message are used.
           </p>
         </GlassPanel>
 
@@ -89,10 +164,9 @@ export function MemoryView() {
                   <div className="mt-2.5 flex gap-2">
                     <Button
                       size="sm"
-                      onClick={() => {
-                        actions.addMemory(s.key, s.value);
+                      onClick={async () => {
+                        await handleAdd(s.key, s.value);
                         setSuggestions((l) => l.filter((x) => x.key !== s.key));
-                        toast("Memory saved");
                       }}
                     >
                       <Check /> Save
@@ -111,7 +185,15 @@ export function MemoryView() {
   );
 }
 
-function Chip({ m }: { m: MemoryItem }) {
+function Chip({
+  m,
+  onUpdate,
+  onDelete,
+}: {
+  m: MemoryItem;
+  onUpdate: (id: string, key: string, value: string) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+}) {
   const [editing, setEditing] = useState(false);
   const [k, setK] = useState(m.key);
   const [v, setV] = useState(m.value);
@@ -121,9 +203,9 @@ function Chip({ m }: { m: MemoryItem }) {
       <motion.form
         layout
         variants={pop}
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          actions.updateMemory(m.id, k.trim() || m.key, v.trim() || m.value);
+          await onUpdate(m.id, k.trim() || m.key, v.trim() || m.value);
           setEditing(false);
         }}
         className="flex w-full flex-col gap-2 rounded-2xl border border-ember/50 bg-white/5 p-2 sm:flex-row"
@@ -150,10 +232,7 @@ function Chip({ m }: { m: MemoryItem }) {
           <Pencil className="size-3" />
         </button>
         <button
-          onClick={() => {
-            actions.deleteMemory(m.id);
-            toast("Memory deleted", "info");
-          }}
+          onClick={() => void onDelete(m.id)}
           aria-label={`Delete ${m.key}`}
           className="grid size-6 place-items-center rounded-full text-mist hover:bg-danger/20 hover:text-danger"
         >
