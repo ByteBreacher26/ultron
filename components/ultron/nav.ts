@@ -1,4 +1,4 @@
-import { Brain, CandlestickChart, Cpu, ListTodo, Phone, Settings, Video, SquarePlay } from "lucide-react";
+import { Brain, CandlestickChart, Cpu, FileText, ListTodo, Phone, Settings, Video, SquarePlay } from "lucide-react";
 
 export const NAV = [
   { href: "/core", label: "Core", icon: Cpu },
@@ -8,5 +8,6 @@ export const NAV = [
   { href: "/stocks", label: "Stocks", icon: CandlestickChart },
   { href: "/memory", label: "Memory", icon: Brain },
   { href: "/tasks", label: "Tasks", icon: ListTodo },
+  { href: "/notes", label: "Notes", icon: FileText },
   { href: "/settings", label: "Settings", icon: Settings },
 ] as const;

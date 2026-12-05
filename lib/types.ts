@@ -156,3 +156,45 @@ export interface ActionLogEntry {
   ok: boolean;
   createdAt: string;
 }
+
+export type NoteKind = "idea" | "meeting" | "journal" | "script" | "lecture" | "book" | "general";
+
+export interface NoteActionItem {
+  title: string;
+  done?: boolean;
+  dueAt?: string;
+}
+
+export interface Note {
+  id: string;
+  title: string;
+  body: string;
+  summary: string;
+  kind: NoteKind;
+  tags: string[];
+  actionItems: NoteActionItem[];
+  pinned: boolean;
+  source: string;
+  sourceRef?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+}
+
+export interface NoteSearchHit {
+  id: string;
+  title: string;
+  summary: string;
+  kind: NoteKind;
+  tags: string[];
+  pinned: boolean;
+  updatedAt: string;
+}
+
+export interface NoteTemplate {
+  id: string;
+  label: string;
+  kind: NoteKind;
+  title: string;
+  body: string;
+}
