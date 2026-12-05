@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { executeApprovalDecision } from "@/lib/approvals";
 import { requireSessionOrDemo } from "@/lib/auth-guard";
-import { findTool, redactSecrets } from "@/lib/tools/registry";
 
 const ApprovalActionSchema = z.object({
   id: z.string().min(1),
@@ -21,55 +21,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Invalid request" }, { status: 400 });
   }
 
-  if (body.decision === "cancelled") {
-    return NextResponse.json({
-      ok: true,
-      status: "cancelled",
-      logEntry: {
-        tool: body.tool,
-        input: redactSecrets(body.payload),
-        result: "Cancelled by user",
-        ok: false,
-      },
-    });
-  }
-
-  if (body.paused) {
-    return NextResponse.json({ error: "Ultron is paused — tools are off." }, { status: 409 });
-  }
-
-  const def = findTool(body.tool);
-  if (!def) {
-    return NextResponse.json({
-      ok: true,
-      status: "approved",
-      logEntry: {
-        tool: body.tool,
-        input: redactSecrets(body.payload),
-        result: "Approved (demo — no server handler)",
-        ok: true,
-      },
-    });
-  }
-
-  const parsedArgs = def.schema.safeParse(body.payload);
-  if (!parsedArgs.success) {
-    return NextResponse.json(
-      { error: parsedArgs.error.issues[0]?.message ?? "Invalid tool payload" },
-      { status: 400 },
-    );
-  }
-
-  const result = await def.handler(parsedArgs.data as never, {});
-  return NextResponse.json({
-    ok: true,
-    status: "approved",
-    result,
-    logEntry: {
-      tool: body.tool,
-      input: redactSecrets(body.payload),
-      result: "Approved & executed",
-      ok: true,
-    },
+  const outcome = await executeApprovalDecision({
+    tool: body.tool,
+    decision: body.decision,
+    payload: body.payload,
+    paused: body.paused,
   });
+
+  if (!outcome.ok) {
+    return NextResponse.json({ error: outcome.error }, { status: outcome.statusCode });
+  }
+
+  return NextResponse.json(outcome);
 }

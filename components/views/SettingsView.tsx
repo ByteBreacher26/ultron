@@ -3,7 +3,7 @@ import { signIn } from "next-auth/react";
 
 import { motion } from "framer-motion";
 import { Activity, Loader2, Power, RotateCcw, Volume2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { GlassPanel } from "@/components/ultron/GlassPanel";
 import { NotificationsCard } from "@/components/views/NotificationsCard";
 import { BriefingsSettingsPanel } from "@/components/BriefingsSettingsPanel";
@@ -142,6 +142,7 @@ export function SettingsView({ statuses, voicePreview }: { statuses: ServiceStat
               <Toggle k="autoSpeak" label="Auto-speak replies" hint="Ultron reads every answer aloud." settings={settings} />
               <Toggle k="wakeWord" label="Wake word" hint="“Hey Ultron” while this tab is open (Phase 3)." settings={settings} />
               <Toggle k="longTermMemory" label="Long-term memory" hint="Use saved memories in every chat." settings={settings} />
+              <TelegramToggles />
             </div>
           </GlassPanel>
 
@@ -195,6 +196,81 @@ export function SettingsView({ statuses, voicePreview }: { statuses: ServiceStat
         </div>
       </div>
     </div>
+  );
+}
+
+function TelegramToggles() {
+  const [tg, setTg] = useState({ telegramPushEnabled: true, telegramVoiceReplies: false });
+
+  useEffect(() => {
+    fetch("/api/telegram/settings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { telegramPushEnabled?: boolean; telegramVoiceReplies?: boolean } | null) => {
+        if (d) {
+          setTg({
+            telegramPushEnabled: Boolean(d.telegramPushEnabled),
+            telegramVoiceReplies: Boolean(d.telegramVoiceReplies),
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const update = (patch: Partial<typeof tg>) => {
+    const next = { ...tg, ...patch };
+    setTg(next);
+    void fetch("/api/telegram/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+  };
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-3">
+        <div>
+          <div className="text-sm font-medium text-white">Send push notifications to Telegram</div>
+          <div className="text-xs text-mist">Forward reminders and briefings to your Telegram bot.</div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={tg.telegramPushEnabled}
+          onClick={() => update({ telegramPushEnabled: !tg.telegramPushEnabled })}
+          className={`relative h-6 w-11 shrink-0 rounded-full border transition ${
+            tg.telegramPushEnabled ? "border-cyan/60 bg-cyan/30" : "border-white/15 bg-white/5"
+          }`}
+        >
+          <span
+            className={`absolute top-0.5 h-4.5 w-4.5 rounded-full transition ${
+              tg.telegramPushEnabled ? "left-5.5 bg-cyan" : "left-0.5 bg-mist"
+            }`}
+          />
+        </button>
+      </div>
+      <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-3 last:border-b-0 last:pb-0">
+        <div>
+          <div className="text-sm font-medium text-white">Telegram voice replies</div>
+          <div className="text-xs text-mist">Send an ElevenLabs MP3 voice note alongside text replies.</div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={tg.telegramVoiceReplies}
+          onClick={() => update({ telegramVoiceReplies: !tg.telegramVoiceReplies })}
+          className={`relative h-6 w-11 shrink-0 rounded-full border transition ${
+            tg.telegramVoiceReplies ? "border-cyan/60 bg-cyan/30" : "border-white/15 bg-white/5"
+          }`}
+        >
+          <span
+            className={`absolute top-0.5 h-4.5 w-4.5 rounded-full transition ${
+              tg.telegramVoiceReplies ? "left-5.5 bg-cyan" : "left-0.5 bg-mist"
+            }`}
+          />
+        </button>
+      </div>
+    </>
   );
 }
 

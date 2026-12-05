@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { listDueReminders, listPushSubscriptions, markTaskReminded } from "@/lib/integrations/memory";
+import { sendTelegramPush } from "@/lib/integrations/telegram";
 import { pushConfigured, sendWebPush } from "@/lib/push";
 
 export async function GET(req: Request) {
@@ -19,15 +20,19 @@ export async function GET(req: Request) {
 
   let sent = 0;
   for (const task of due) {
+    const title = task.priority === 1 ? "High Priority Reminder" : "ULTRON Reminder";
     if (canPush) {
       for (const sub of subs) {
         const res = await sendWebPush(sub, {
-          title: task.priority === 1 ? "High Priority Reminder" : "ULTRON Reminder",
+          title,
           body: task.title,
           url: "/tasks",
         });
         if (res.ok) sent++;
       }
+    }
+    if (await sendTelegramPush(title, task.title)) {
+      sent++;
     }
     await markTaskReminded(task.id);
   }

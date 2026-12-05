@@ -60,6 +60,16 @@ async function pingService(id: ServiceId): Promise<{ ok: boolean; message: strin
           ? { ok: true, message: "Market data provider reachable." }
           : { ok: false, message: `Market provider returned ${res.status}.` };
       }
+      case "telegram": {
+        const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+        if (!token) return { ok: false, message: "TELEGRAM_BOT_TOKEN missing." };
+        const res = await fetch(`https://api.telegram.org/bot${token}/getMe`);
+        if (!res.ok) return { ok: false, message: `Telegram returned ${res.status}.` };
+        const data = (await res.json()) as { ok?: boolean; result?: { username?: string } };
+        return data.ok
+          ? { ok: true, message: `Connected (@${data.result?.username ?? "bot"}).` }
+          : { ok: false, message: "Telegram getMe failed." };
+      }
       default:
         return { ok: true, message: "Configured." };
     }
