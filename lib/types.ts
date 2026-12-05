@@ -196,6 +196,7 @@ export interface NoteSearchHit {
   tags: string[];
   pinned: boolean;
   updatedAt: string;
+  similarity?: number;
 }
 
 export interface NoteTemplate {

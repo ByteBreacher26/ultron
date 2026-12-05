@@ -181,6 +181,13 @@ export function SettingsView({ statuses, voicePreview }: { statuses: ServiceStat
             </div>
           </GlassPanel>
 
+          <GlassPanel label="Semantic search" title="Notes embeddings">
+            <p className="mb-3 text-sm text-mist">
+              Backfill 768-d vector embeddings for all existing notes in batches of 20.
+            </p>
+            <ReembedNotesButton onToast={toast} />
+          </GlassPanel>
+
           <GlassPanel label="Local data" title="Demo data">
             <p className="mb-3 text-sm text-mist">Memories, tasks, watchlist, approvals and the action log are stored in this browser until Supabase is connected.</p>
             <Button
@@ -196,6 +203,33 @@ export function SettingsView({ statuses, voicePreview }: { statuses: ServiceStat
         </div>
       </div>
     </div>
+  );
+}
+
+function ReembedNotesButton({ onToast }: { onToast: (msg: string, kind?: "info" | "success" | "error") => void }) {
+  const [running, setRunning] = useState(false);
+
+  async function handleReembed() {
+    setRunning(true);
+    try {
+      const res = await fetch("/api/notes/reembed", { method: "POST" });
+      if (!res.ok) {
+        onToast("Failed to re-embed notes", "error");
+        return;
+      }
+      const data = await res.json();
+      onToast(`Re-embedded ${data.updated ?? 0} of ${data.total ?? 0} notes (${data.mode ?? "demo"})`, "success");
+    } catch {
+      onToast("Failed to re-embed notes", "error");
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <Button variant="outline" onClick={handleReembed} disabled={running}>
+      {running ? "Re-embedding..." : "Re-embed all notes"}
+    </Button>
   );
 }
 

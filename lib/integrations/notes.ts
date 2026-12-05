@@ -1,7 +1,12 @@
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { IntegrationMode, Note, NoteActionItem, NoteKind, NoteSearchHit } from "@/lib/types";
+import { cosineSimilarity, embedText } from "./embeddings";
 import { mockNotes } from "./mocks/notes";
+
+function buildNoteEmbedText(note: { title: string; summary: string; body: string }): string {
+  return [note.title, note.summary, note.body.slice(0, 1500)].filter(Boolean).join("\n\n");
+}
 
 const THIRTY_DAYS_MS = 30 * 86_400_000;
 
@@ -107,6 +112,8 @@ export interface NotesAdapter {
   mode: IntegrationMode;
   listNotes(opts?: ListNotesOptions): Promise<Note[]>;
   searchNotes(query: string, limit?: number): Promise<NoteSearchHit[]>;
+  searchNotesSemantic(query: string, limit?: number): Promise<NoteSearchHit[]>;
+  reembedAllNotes(): Promise<{ total: number; updated: number; mode: IntegrationMode }>;
   getNote(id: string): Promise<Note | null>;
   getLastNote(kind?: NoteKind): Promise<Note | null>;
   createNote(input: CreateNoteInput): Promise<Note>;
@@ -157,6 +164,43 @@ function createDemoAdapter(): NotesAdapter {
         return terms.every((t) => hay.includes(t));
       });
       return matched.slice(0, Math.min(limit, 10)).map(toSearchHit);
+    },
+
+    async searchNotesSemantic(query, limit = 6) {
+      const q = query.trim();
+      const active = getDemoStore().filter((n) => !n.deletedAt);
+      if (!q) return active.slice(0, Math.min(limit, 6)).map(toSearchHit);
+
+      const qVec = await embedText(q, "RETRIEVAL_QUERY");
+      const scored = await Promise.all(
+        active.map(async (n) => {
+          const docVec = await embedText(buildNoteEmbedText(n), "RETRIEVAL_DOCUMENT");
+          return { hit: { ...toSearchHit(n), similarity: cosineSimilarity(qVec, docVec) } };
+        }),
+      );
+      const semanticTop8 = scored
+        .map((s) => s.hit)
+        .sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0))
+        .slice(0, 8);
+
+      const keywordTop8 = await this.searchNotes(q, 8);
+      const merged = new Map<string, NoteSearchHit>();
+      for (const hit of semanticTop8) {
+        merged.set(hit.id, hit);
+      }
+      for (const hit of keywordTop8) {
+        if (!merged.has(hit.id)) {
+          merged.set(hit.id, { ...hit, similarity: 0.35 });
+        }
+      }
+      return Array.from(merged.values())
+        .sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0))
+        .slice(0, Math.min(limit, 6));
+    },
+
+    async reembedAllNotes() {
+      const active = getDemoStore().filter((n) => !n.deletedAt);
+      return { total: active.length, updated: active.length, mode: "demo" as const };
     },
 
     async getNote(id) {
@@ -304,6 +348,78 @@ function createSupabaseAdapter(sb: SupabaseClient): NotesAdapter {
       return ((ilikeData ?? []) as DbNoteRow[]).map(fromDbRow).map(toSearchHit);
     },
 
+    async searchNotesSemantic(queryText, limit = 6) {
+      const q = queryText.trim();
+      const capped = Math.min(limit, 6);
+      if (!q) {
+        const recent = await this.listNotes({ limit: capped });
+        return recent.map(toSearchHit);
+      }
+
+      const qVec = await embedText(q, "RETRIEVAL_QUERY");
+      const [rpcRes, keywordTop8] = await Promise.all([
+        sb.rpc("match_notes", { query_embedding: qVec, match_count: 8 }),
+        this.searchNotes(q, 8),
+      ]);
+
+      const merged = new Map<string, NoteSearchHit>();
+      if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+        for (const row of rpcRes.data as Array<{
+          id: string;
+          title: string;
+          summary: string;
+          kind: string;
+          tags: string[] | null;
+          pinned: boolean;
+          updated_at: string;
+          similarity: number;
+        }>) {
+          merged.set(row.id, {
+            id: row.id,
+            title: row.title,
+            summary: row.summary ?? "",
+            kind: (row.kind as NoteKind) || "general",
+            tags: Array.isArray(row.tags) ? row.tags : [],
+            pinned: Boolean(row.pinned),
+            updatedAt: row.updated_at,
+            similarity: typeof row.similarity === "number" ? row.similarity : 0,
+          });
+        }
+      }
+
+      for (const hit of keywordTop8) {
+        if (!merged.has(hit.id)) {
+          merged.set(hit.id, { ...hit, similarity: 0.35 });
+        }
+      }
+
+      return Array.from(merged.values())
+        .sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0))
+        .slice(0, capped);
+    },
+
+    async reembedAllNotes() {
+      const all = await this.listNotes({ includeDeleted: false });
+      const BATCH_SIZE = 20;
+      let updated = 0;
+      for (let i = 0; i < all.length; i += BATCH_SIZE) {
+        const batch = all.slice(i, i + BATCH_SIZE);
+        for (const note of batch) {
+          try {
+            const vec = await embedText(buildNoteEmbedText(note), "RETRIEVAL_DOCUMENT");
+            const { error } = await sb.from("notes").update({ embedding: vec }).eq("id", note.id);
+            if (!error) updated += 1;
+          } catch {
+            // Continue with remaining notes
+          }
+        }
+        if (i + BATCH_SIZE < all.length) {
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      }
+      return { total: all.length, updated, mode: "live" as const };
+    },
+
     async getNote(id) {
       const { data } = await sb.from("notes").select("*").eq("id", id).single();
       return data ? fromDbRow(data as DbNoteRow) : null;
@@ -333,7 +449,14 @@ function createSupabaseAdapter(sb: SupabaseClient): NotesAdapter {
         .select("*")
         .single();
       if (error || !data) throw new Error(error?.message || "Failed to create note");
-      return fromDbRow(data as DbNoteRow);
+      const created = fromDbRow(data as DbNoteRow);
+      try {
+        const vec = await embedText(buildNoteEmbedText(created), "RETRIEVAL_DOCUMENT");
+        await sb.from("notes").update({ embedding: vec }).eq("id", created.id);
+      } catch {
+        // Best-effort embedding
+      }
+      return created;
     },
 
     async updateNote(id, patch) {
@@ -349,7 +472,16 @@ function createSupabaseAdapter(sb: SupabaseClient): NotesAdapter {
 
       const { data, error } = await sb.from("notes").update(dbPatch).eq("id", id).select("*").single();
       if (error || !data) return null;
-      return fromDbRow(data as DbNoteRow);
+      const updated = fromDbRow(data as DbNoteRow);
+      if (patch.title !== undefined || patch.body !== undefined || patch.summary !== undefined) {
+        try {
+          const vec = await embedText(buildNoteEmbedText(updated), "RETRIEVAL_DOCUMENT");
+          await sb.from("notes").update({ embedding: vec }).eq("id", updated.id);
+        } catch {
+          // Best-effort embedding
+        }
+      }
+      return updated;
     },
 
     async appendToNote(id, text) {

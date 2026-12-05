@@ -1,7 +1,7 @@
 import "server-only";
 import { demoReply } from "@/lib/demo-brain";
 import { createGeminiClient, getGeminiModel } from "@/lib/integrations/gemini";
-import { selectTopKMemories, suggestMemoryFromMessage } from "@/lib/integrations/memory";
+import { selectSemanticMemories, selectTopKMemories, suggestMemoryFromMessage } from "@/lib/integrations/memory";
 import { findTool, redactSecrets, toGeminiFunctionDeclarations } from "@/lib/tools/registry";
 
 export interface ChatHistoryItem {
@@ -128,7 +128,10 @@ export async function runChatTurn(input: ChatEngineInput): Promise<ChatEngineRes
   }
 
   const model = getGeminiModel();
-  const topMemories = selectTopKMemories(memories, input.message, 8);
+  const topMemories =
+    memories.length > 30
+      ? await selectSemanticMemories(memories, input.message, 10)
+      : selectTopKMemories(memories, input.message, 8);
   const systemInstruction = buildSystemPrompt(topMemories, longTermMemory);
   const contents: Array<{ role: "user" | "model"; parts: Array<Record<string, unknown>> }> = [
     ...history.slice(-8).map((h) => ({

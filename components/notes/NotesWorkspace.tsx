@@ -22,12 +22,15 @@ const FILTERS: { id: FilterChip; label: string }[] = [
 
 const KINDS: NoteKind[] = ["idea", "meeting", "journal", "script", "lecture", "book", "general"];
 
+type NoteWithSimilarity = Note & { similarity?: number };
+
 export function NotesWorkspace() {
   const router = useRouter();
-  const [notes, setNotes] = useState<Note[]>([]);
+  const [notes, setNotes] = useState<NoteWithSimilarity[]>([]);
   const [filter, setFilter] = useState<FilterChip>("all");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [searchMode, setSearchMode] = useState<"keyword" | "smart">("keyword");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
@@ -40,7 +43,10 @@ export function NotesWorkspace() {
 
   const fetchNotes = useCallback(async () => {
     const params = new URLSearchParams();
-    if (query.trim()) params.set("q", query.trim());
+    if (query.trim()) {
+      params.set("q", query.trim());
+      params.set("mode", searchMode);
+    }
     if (filter === "pinned") params.set("pinned", "1");
     else if (filter === "trash") params.set("trash", "1");
     else if (filter !== "all") params.set("kind", filter);
@@ -55,7 +61,7 @@ export function NotesWorkspace() {
       setActiveId(list[0].id);
       prevBodyRef.current = list[0].body ?? "";
     }
-  }, [query, filter, selectedTag, activeId]);
+  }, [query, searchMode, filter, selectedTag, activeId]);
 
   useEffect(() => {
     fetchNotes();
@@ -214,14 +220,44 @@ export function NotesWorkspace() {
 
         {/* Search & Filter Chips */}
         <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xl">
-          <div className="relative">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search notes by title, body, or Hinglish keyword..."
-              className="w-full rounded-xl border border-white/10 bg-slate-900/70 py-2 pl-9 pr-4 text-sm text-white placeholder:text-slate-400 focus:border-cyan-400 focus:outline-none"
-            />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={
+                  searchMode === "smart"
+                    ? "Ask or search by meaning (e.g. growing on Shorts)..."
+                    : "Search notes by title, body, or Hinglish keyword..."
+                }
+                className="w-full rounded-xl border border-white/10 bg-slate-900/70 py-2 pl-9 pr-4 text-sm text-white placeholder:text-slate-400 focus:border-cyan-400 focus:outline-none"
+              />
+            </div>
+            <div className="inline-flex shrink-0 rounded-xl border border-white/10 bg-slate-900/70 p-1">
+              <button
+                type="button"
+                onClick={() => setSearchMode("keyword")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  searchMode === "keyword"
+                    ? "bg-white/15 text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                Keyword
+              </button>
+              <button
+                type="button"
+                onClick={() => setSearchMode("smart")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  searchMode === "smart"
+                    ? "bg-cyan-400 text-slate-950"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                Smart
+              </button>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {FILTERS.map((f) => (
@@ -312,6 +348,19 @@ export function NotesWorkspace() {
                       {new Date(n.updatedAt).toLocaleDateString()}
                     </span>
                   </div>
+                  {searchMode === "smart" && query.trim().length > 0 && typeof n.similarity === "number" && (
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-700/40">
+                        <div
+                          className="h-full rounded-full bg-cyan-400 transition-all"
+                          style={{ width: `${Math.round(Math.max(0, Math.min(1, n.similarity)) * 100)}%` }}
+                        />
+                      </div>
+                      <span className={`text-[10px] font-medium tabular-nums ${activeId === n.id ? "text-cyan-300" : "text-cyan-600"}`}>
+                        {Math.round(Math.max(0, Math.min(1, n.similarity)) * 100)}%
+                      </span>
+                    </div>
+                  )}
                 </button>
               ))
             )}

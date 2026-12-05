@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { seedMemories, seedTasks } from "@/lib/seeds";
 import { nextOccurrenceIso } from "@/lib/tasks-repeat";
 import type { IntegrationMode, MemoryItem, TaskItem } from "@/lib/types";
+import { cosineSimilarity, embedText } from "./embeddings";
 import { hasEnv } from "./status";
 
 export function supabaseMode(): IntegrationMode {
@@ -40,6 +41,47 @@ export function selectTopKMemories<T extends { key: string; value: string }>(
     .map((x) => x.m);
 }
 
+/** Semantic top-k selection for system prompt injection when memories > 30. */
+export async function selectSemanticMemories<T extends { id?: string; key: string; value: string }>(
+  memories: T[],
+  query: string,
+  k = 10,
+): Promise<T[]> {
+  if (memories.length <= k) return memories;
+  const q = query.trim();
+  if (!q) return memories.slice(0, k);
+
+  const qVec = await embedText(q, "RETRIEVAL_QUERY");
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      const { data, error } = await sb.rpc("match_memories", {
+        query_embedding: qVec,
+        match_count: k,
+      });
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const byId = new Map(memories.map((m) => [m.id, m]));
+        const matched = (data as Array<{ id: string; key: string; value: string }>)
+          .map((r) => byId.get(r.id) ?? ({ id: r.id, key: r.key, value: r.value } as T));
+        return matched.slice(0, k);
+      }
+    } catch {
+      // Fall back to in-process cosine similarity
+    }
+  }
+
+  const scored = await Promise.all(
+    memories.map(async (m) => {
+      const vec = await embedText(`${m.key}: ${m.value}`, "RETRIEVAL_DOCUMENT");
+      return { m, score: cosineSimilarity(qVec, vec) };
+    }),
+  );
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, k)
+    .map((x) => x.m);
+}
+
 /** Lightweight heuristic to auto-suggest "Save this?" memories from user messages. */
 export function suggestMemoryFromMessage(message: string): { key: string; value: string } | null {
   const m = message.trim();
@@ -72,6 +114,12 @@ export async function createMemory(key: string, value: string): Promise<{ mode: 
   }
   const { data, error } = await sb.from("memories").insert({ key, value }).select("id, key, value, created_at").single();
   if (error || !data) throw new Error(error?.message ?? "Failed to save memory");
+  try {
+    const vec = await embedText(`${key}: ${value}`, "RETRIEVAL_DOCUMENT");
+    await sb.from("memories").update({ embedding: vec }).eq("id", data.id);
+  } catch {
+    // Best-effort embedding
+  }
   return { mode: "live", item: { id: data.id, key: data.key, value: data.value, createdAt: data.created_at } };
 }
 
@@ -80,6 +128,12 @@ export async function updateMemoryRecord(id: string, key: string, value: string)
   if (!sb) return { mode: "demo", ok: true };
   const { error } = await sb.from("memories").update({ key, value }).eq("id", id);
   if (error) throw new Error(error.message);
+  try {
+    const vec = await embedText(`${key}: ${value}`, "RETRIEVAL_DOCUMENT");
+    await sb.from("memories").update({ embedding: vec }).eq("id", id);
+  } catch {
+    // Best-effort embedding
+  }
   return { mode: "live", ok: true };
 }
 

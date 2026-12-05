@@ -18,8 +18,12 @@ export async function GET(req: NextRequest) {
   await adapter.purgeExpiredTrash();
 
   if (q) {
-    const hits = await adapter.searchNotes(q, 10);
-    return NextResponse.json({ mode: adapter.mode, notes: hits, isSearch: true });
+    const searchMode = searchParams.get("mode");
+    const hits =
+      searchMode === "smart"
+        ? await adapter.searchNotesSemantic(q, 6)
+        : await adapter.searchNotes(q, 10);
+    return NextResponse.json({ mode: adapter.mode, notes: hits, isSearch: true, searchMode: searchMode === "smart" ? "smart" : "keyword" });
   }
 
   const notes = await adapter.listNotes({
