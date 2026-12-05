@@ -21,6 +21,8 @@ import {
   updateTaskRecord,
 } from "@/lib/integrations/memory";
 import { getNotesAdapter } from "@/lib/integrations/notes";
+import { getDocumentsAdapter } from "@/lib/integrations/documents";
+import { askDocumentWithGemini, promptForStyle } from "@/lib/documents-ai";
 import { getYouTube } from "@/lib/integrations/youtube";
 import { enrichNoteWithGemini } from "@/lib/notes-enrichment";
 import { demoResearchNote } from "@/lib/research-note";
@@ -888,6 +890,99 @@ export const TOOLS = [
         }
         throw err;
       }
+    },
+  }),
+
+  defineTool({
+    name: "list_documents",
+    description: "List all uploaded documents and fetched web pages available for Q&A.",
+    schema: z.object({}),
+    needsApproval: false,
+    handler: async () => {
+      const adapter = getDocumentsAdapter();
+      const documents = await adapter.listDocuments();
+      return { mode: adapter.mode, documents };
+    },
+  }),
+
+  defineTool({
+    name: "ask_document",
+    description: "Ask a question about an uploaded document or fetched web page. Returns an answer with page citations.",
+    schema: z.object({
+      id: z.string().min(1),
+      question: z.string().min(1),
+    }),
+    needsApproval: false,
+    handler: async ({ id, question }) => {
+      const adapter = getDocumentsAdapter();
+      const doc = await adapter.getDocument(id);
+      if (!doc) return { mode: adapter.mode, error: "Document not found" };
+      const result = await askDocumentWithGemini(doc, question);
+      await adapter.logAction("ask_document", { id: doc.id, name: doc.name }, { answered: true, mode: result.mode });
+      return { ...result };
+    },
+  }),
+
+  defineTool({
+    name: "summarise_document",
+    description: "Summarise a document or extract key dates, action items, quiz questions, or a video script.",
+    schema: z.object({
+      id: z.string().min(1),
+      style: z
+        .enum(["summary", "key_dates", "action_items", "quiz", "video_script"])
+        .optional()
+        .default("summary"),
+    }),
+    needsApproval: false,
+    handler: async ({ id, style }) => {
+      const adapter = getDocumentsAdapter();
+      const doc = await adapter.getDocument(id);
+      if (!doc) return { mode: adapter.mode, error: "Document not found" };
+      const result = await askDocumentWithGemini(doc, promptForStyle(style));
+      await adapter.logAction("summarise_document", { id: doc.id, name: doc.name, style }, { answered: true, mode: result.mode });
+      return { ...result, style };
+    },
+  }),
+
+  defineTool({
+    name: "document_to_note",
+    description: "Save a document Q&A answer as a note with source='document'.",
+    schema: z.object({
+      id: z.string().min(1),
+      answer_text: z.string().min(1),
+    }),
+    needsApproval: false,
+    handler: async ({ id, answer_text }) => {
+      const docs = getDocumentsAdapter();
+      const doc = await docs.getDocument(id);
+      const docName = doc?.name ?? id;
+      const notes = getNotesAdapter();
+      const note = await notes.createNote({
+        title: `Doc: ${docName}`,
+        body: answer_text,
+        tags: ["document"],
+        source: "document",
+        sourceRef: docName,
+      });
+      await notes.logAction("document_to_note", { documentId: id, sourceRef: docName }, { noteId: note.id });
+      return { mode: notes.mode, created: true, noteId: note.id, title: note.title, sourceRef: docName };
+    },
+  }),
+
+  defineTool({
+    name: "delete_document",
+    description: "Permanently delete a document from the library and storage.",
+    schema: z.object({
+      id: z.string().min(1),
+    }),
+    needsApproval: true,
+    summarizeApproval: ({ id }) => `Delete document ${id}`,
+    handler: async ({ id }) => {
+      const adapter = getDocumentsAdapter();
+      const deleted = await adapter.deleteDocument(id);
+      if (!deleted) return { mode: adapter.mode, error: "Document not found" };
+      await adapter.logAction("delete_document", { id }, { deleted: true });
+      return { mode: adapter.mode, deleted: true, id };
     },
   }),
 ] as const;

@@ -205,7 +205,7 @@ function BottomTabs() {
   const [more, setMore] = useState(false);
   const main = [NAV[1], NAV[2]];
   const right = [NAV[4]];
-  const extra = [NAV[3], NAV[5], NAV[6], NAV[7], NAV[8], NAV[9]];
+  const extra = [NAV[3], NAV[5], NAV[6], NAV[7], NAV[8], NAV[9], NAV[10]];
 
   return (
     <>

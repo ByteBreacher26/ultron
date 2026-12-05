@@ -205,3 +205,30 @@ export interface NoteTemplate {
   title: string;
   body: string;
 }
+
+export interface DocumentRecord {
+  id: string;
+  name: string;
+  mime: string;
+  sizeBytes: number;
+  storagePath: string | null;
+  pages: number | null;
+  geminiFileUri: string | null;
+  geminiFileExpiresAt: string | null;
+  createdAt: string;
+}
+
+export type DocumentQuickStyle =
+  | "summary"
+  | "key_dates"
+  | "action_items"
+  | "quiz"
+  | "video_script";
+
+export interface DocumentQaResult {
+  documentId: string;
+  documentName: string;
+  question: string;
+  answer: string;
+  mode: IntegrationMode;
+}
