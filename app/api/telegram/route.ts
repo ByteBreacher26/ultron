@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { executeApprovalDecision } from "@/lib/approvals";
+import { getStoredGoogleRefreshToken } from "@/lib/auth-guard";
 import { generateDailyBriefing } from "@/lib/briefings";
 import { runChatTurn, friendlyGeminiError } from "@/lib/chat-engine";
 import { askDocumentWithGemini } from "@/lib/documents-ai";
@@ -100,7 +101,11 @@ async function replyWithTextAndOptionalVoice(chatId: string, text: string) {
 
 async function runAndReplyChatTurn(chatId: string, userText: string) {
   const settings = getTelegramSettings();
-  const [memRes, taskRes] = await Promise.all([listMemories(), listTasks()]);
+  const [memRes, taskRes, refreshToken] = await Promise.all([
+    listMemories(),
+    listTasks(),
+    getStoredGoogleRefreshToken(),
+  ]);
   const history = getTelegramHistory(chatId);
 
   const outcome = await runChatTurn({
@@ -108,6 +113,7 @@ async function runAndReplyChatTurn(chatId: string, userText: string) {
     history,
     memories: memRes.items,
     tasks: taskRes.items,
+    refreshToken,
     paused: settings.paused,
     longTermMemory: true,
   });
@@ -167,7 +173,8 @@ async function handleShortcut(chatId: string, text: string): Promise<boolean> {
   }
 
   if (trimmed === "/briefing") {
-    const briefing = await generateDailyBriefing();
+    const refreshToken = await getStoredGoogleRefreshToken();
+    const briefing = await generateDailyBriefing({ refreshToken });
     await sendTelegramMessage(chatId, briefing.note.body);
     return true;
   }

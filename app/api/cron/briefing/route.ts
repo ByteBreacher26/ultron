@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getStoredGoogleRefreshToken } from "@/lib/auth-guard";
 import {
   generateDailyBriefing,
   getBriefingsSettings,
@@ -17,7 +18,8 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: true, skipped: true, reason: "disabled" });
   }
 
-  const { note, skipped } = await generateDailyBriefing();
+  const refreshToken = await getStoredGoogleRefreshToken();
+  const { note, skipped } = await generateDailyBriefing({ refreshToken });
   let pushSent = 0;
   if (!skipped) {
     const push = await sendBriefingPush(

@@ -1,4 +1,5 @@
 import "server-only";
+import { createClient } from "@supabase/supabase-js";
 import { google } from "googleapis";
 import { NextResponse } from "next/server";
 import { auth, isGoogleAuthConfigured } from "@/auth";
@@ -57,4 +58,36 @@ export function createGoogleOAuthClient(accessToken?: string, refreshToken?: str
     refresh_token: refreshToken,
   });
   return oauth2;
+}
+
+/**
+ * Reads and decrypts the stored Google OAuth refresh token for ALLOWED_EMAIL
+ * from `public.auth_tokens` for background jobs (Telegram, cron).
+ */
+export async function getStoredGoogleRefreshToken(): Promise<string | undefined> {
+  const allowedEmail = process.env.ALLOWED_EMAIL?.trim().toLowerCase();
+  const supabaseUrl = process.env.SUPABASE_URL?.trim();
+  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!allowedEmail || !supabaseUrl || !supabaseKey) {
+    return undefined;
+  }
+
+  try {
+    const supabase = createClient(supabaseUrl, supabaseKey, {
+      auth: { persistSession: false },
+    });
+    const { data, error } = await supabase
+      .from("auth_tokens")
+      .select("encrypted_refresh_token")
+      .eq("email", allowedEmail)
+      .maybeSingle();
+
+    if (error || !data?.encrypted_refresh_token) {
+      return undefined;
+    }
+
+    return decryptToken(data.encrypted_refresh_token) ?? undefined;
+  } catch {
+    return undefined;
+  }
 }

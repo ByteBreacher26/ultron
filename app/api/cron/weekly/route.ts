@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getStoredGoogleRefreshToken } from "@/lib/auth-guard";
 import { generateWeeklyReview, getBriefingsSettings } from "@/lib/briefings";
 
 export async function GET(req: Request) {
@@ -13,6 +14,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: true, skipped: true, reason: "disabled" });
   }
 
-  const { note, skipped } = await generateWeeklyReview();
+  const refreshToken = await getStoredGoogleRefreshToken();
+  const { note, skipped } = await generateWeeklyReview({ refreshToken });
   return NextResponse.json({ ok: true, skipped, noteId: note.id });
 }

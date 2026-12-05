@@ -1,5 +1,6 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
+import { createClient } from "@supabase/supabase-js";
 import { encryptToken } from "@/lib/crypto";
 
 export const BASE_GOOGLE_SCOPES = [
@@ -48,7 +49,29 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.accessToken = account.access_token;
         token.expiresAt = account.expires_at;
         if (account.refresh_token) {
-          token.encryptedRefreshToken = encryptToken(account.refresh_token);
+          const encrypted = encryptToken(account.refresh_token);
+          token.encryptedRefreshToken = encrypted;
+
+          const allowedEmail = process.env.ALLOWED_EMAIL?.trim().toLowerCase();
+          const supabaseUrl = process.env.SUPABASE_URL?.trim();
+          const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+          if (allowedEmail && supabaseUrl && supabaseKey) {
+            try {
+              const supabase = createClient(supabaseUrl, supabaseKey, {
+                auth: { persistSession: false },
+              });
+              await supabase.from("auth_tokens").upsert(
+                {
+                  email: allowedEmail,
+                  encrypted_refresh_token: encrypted,
+                  updated_at: new Date().toISOString(),
+                },
+                { onConflict: "email" },
+              );
+            } catch {
+              // Non-fatal: session still holds the encrypted token.
+            }
+          }
         }
       }
       return token;
