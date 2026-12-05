@@ -164,7 +164,7 @@ export interface ActionLogEntry {
   createdAt: string;
 }
 
-export type NoteKind = "idea" | "meeting" | "journal" | "script" | "lecture" | "book" | "general";
+export type NoteKind = "idea" | "meeting" | "journal" | "script" | "lecture" | "book" | "briefing" | "review" | "general";
 
 export interface NoteActionItem {
   title: string;

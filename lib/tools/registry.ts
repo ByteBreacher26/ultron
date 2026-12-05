@@ -2,6 +2,11 @@ import "server-only";
 import type { FunctionDeclaration } from "@google/genai";
 import { z } from "zod";
 import { composeBriefing } from "@/lib/briefing";
+import {
+  generateDailyBriefing,
+  generateWeeklyReview,
+  getRecapPromptData,
+} from "@/lib/briefings";
 import { summarize as summarizeIndicators } from "@/lib/indicators";
 import { getCalendar } from "@/lib/integrations/calendar";
 import { getCalls } from "@/lib/integrations/calls";
@@ -467,29 +472,49 @@ export const TOOLS = [
 
   defineTool({
     name: "daily_briefing",
-    description: "Generate today's combined briefing across calendar, YouTube, calls, stocks, and tasks.",
+    description: "Generate today's combined briefing across calendar, YouTube, calls, stocks, and tasks, and save it as a briefing note.",
+    schema: z.object({
+      date: z.string().optional(),
+    }),
+    needsApproval: false,
+    handler: async ({ date }, ctx) => {
+      const { note, skipped } = await generateDailyBriefing({
+        date,
+        accessToken: ctx?.accessToken,
+        refreshToken: ctx?.refreshToken,
+      });
+      return { briefing: note.body, noteId: note.id, skipped };
+    },
+  }),
+
+  defineTool({
+    name: "start_recap",
+    description: "Start the evening voice recap: returns today's completed tasks and the 3 evening journal questions.",
     schema: z.object({}),
     needsApproval: false,
-    handler: async (_args, ctx) => {
-      const now = new Date();
-      const [yt, cal, calls] = await Promise.all([
-        getYouTube(ctx?.accessToken, ctx?.refreshToken).getOverview(),
-        getCalendar(ctx?.accessToken, ctx?.refreshToken).listEvents({ from: now, to: new Date(now.getTime() + 86_400_000) }),
-        getCalls().getCallLog(),
-      ]);
-      const last28 = yt.daily.slice(-28);
-      const text = composeBriefing(
-        {
-          events: cal.slice(0, 3).map((e) => ({ title: e.title, time: e.start })),
-          views28: last28.reduce((a, d) => a + d.views, 0),
-          subsGained28: last28.reduce((a, d) => a + d.subscribersGained, 0),
-          missedCalls: calls.filter((c) => c.missed).length,
-          brandCalls: calls.filter((c) => c.intent === "Brand deal").length,
-          moves: [{ ticker: "RELIANCE", pct: 1.4 }],
-        },
-        (ctx.tasks ?? []).map((t) => ({ ...t, priority: 2 as const, source: "manual" })),
-      );
-      return { briefing: text };
+    handler: async () => {
+      const data = await getRecapPromptData();
+      return {
+        completedToday: data.completedToday.map((t) => t.title),
+        questions: data.questions,
+      };
+    },
+  }),
+
+  defineTool({
+    name: "weekly_review",
+    description: "Generate the Sunday weekly review across journal notes, tasks, and YouTube growth, and save it as a review note.",
+    schema: z.object({
+      week: z.string().optional(),
+    }),
+    needsApproval: false,
+    handler: async ({ week }, ctx) => {
+      const { note, skipped } = await generateWeeklyReview({
+        week,
+        accessToken: ctx?.accessToken,
+        refreshToken: ctx?.refreshToken,
+      });
+      return { review: note.body, noteId: note.id, skipped };
     },
   }),
 

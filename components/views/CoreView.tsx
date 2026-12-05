@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Caption } from "@/components/ultron/Caption";
 import { ModeBadge } from "@/components/ultron/StepChip";
+import { BriefingAndRecapCard } from "@/components/BriefingAndRecapCard";
 import { toast } from "@/components/ultron/Toast";
 import { UltronCore, type CoreState } from "@/components/ultron/UltronCore";
 import { Switch } from "@/components/ui/switch";

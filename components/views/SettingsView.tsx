@@ -6,6 +6,7 @@ import { Activity, Loader2, Power, RotateCcw, Volume2 } from "lucide-react";
 import { useState } from "react";
 import { GlassPanel } from "@/components/ultron/GlassPanel";
 import { NotificationsCard } from "@/components/views/NotificationsCard";
+import { BriefingsSettingsPanel } from "@/components/BriefingsSettingsPanel";
 import { PageHeader } from "@/components/ultron/PageHeader";
 import { ModeBadge, StepChip } from "@/components/ultron/StepChip";
 import { toast } from "@/components/ultron/Toast";
@@ -103,6 +104,7 @@ export function SettingsView({ statuses, voicePreview }: { statuses: ServiceStat
 
         <div className="space-y-6">
           <NotificationsCard />
+          <BriefingsSettingsPanel />
           <GlassPanel label="Behaviour" title="Toggles">
             <div className="space-y-1">
               <Toggle k="allowUploads" label="Allow uploads" hint="Adds the YouTube upload permission at next sign-in. Every upload still needs approval." settings={settings} />
