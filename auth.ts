@@ -1,6 +1,7 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import { createClient } from "@supabase/supabase-js";
+import { recordFailedSignIn } from "@/lib/backup";
 import { encryptToken } from "@/lib/crypto";
 
 export const BASE_GOOGLE_SCOPES = [
@@ -42,7 +43,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     async signIn({ user }) {
       const allowed = process.env.ALLOWED_EMAIL?.trim().toLowerCase();
       if (!allowed) return true;
-      return user.email?.toLowerCase() === allowed;
+      const ok = user.email?.toLowerCase() === allowed;
+      if (!ok) {
+        await recordFailedSignIn();
+      }
+      return ok;
     },
     async jwt({ token, account }) {
       if (account) {
