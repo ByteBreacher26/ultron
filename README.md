@@ -65,6 +65,15 @@ Every key is optional. Without keys, that module stays in **DEMO MODE**.
 ### Stocks Research — Alpha Vantage (Optional)
 - Set `MARKET_PROVIDER=alphavantage` and `MARKET_API_KEY`.
 
+### Tasks & Phone Push Reminders (Optional)
+1. Run [`supabase/tasks_v2.sql`](supabase/tasks_v2.sql) in the Supabase SQL Editor.
+2. Generate VAPID keys (`npx web-push generate-vapid-keys`) and set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT=mailto:you@example.com`, and `CRON_SECRET` in `.env.local` (and Vercel).
+3. `vercel.json` runs a once-daily safety check at `/api/cron/reminders`. For 5-minute reminders on Vercel Hobby, create a free job at [cron-job.org](https://cron-job.org):
+   - **URL**: `https://<your-app>.vercel.app/api/cron/reminders`
+   - **Schedule**: Every 5 minutes (`*/5 * * * *`)
+   - **Method**: `GET`
+   - **Header**: `Authorization: Bearer <your-CRON_SECRET>`
+
 ---
 
 ## 3. Deploy to Vercel

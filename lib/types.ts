@@ -124,9 +124,16 @@ export interface MemoryItem {
 export interface TaskItem {
   id: string;
   title: string;
+  notes?: string;
+  priority: 1 | 2 | 3;
+  project?: string;
   dueAt?: string;
+  remindAt?: string;
+  repeatRule?: string;
+  remindedAt?: string;
   done: boolean;
-  source: "manual" | "meeting" | "chat" | "briefing";
+  doneAt?: string;
+  source: string;
 }
 
 export interface WatchItem {

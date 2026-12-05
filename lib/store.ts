@@ -149,7 +149,7 @@ export const actions = {
   },
 
   addTask(title: string, dueAt?: string, source: TaskItem["source"] = "manual") {
-    const t: TaskItem = { id: uid(), title, dueAt, done: false, source };
+    const t: TaskItem = { id: uid(), title, dueAt, done: false, priority: 2, source };
     setState((s) => ({ ...s, tasks: [t, ...s.tasks] }));
   },
   toggleTask(id: string) {

@@ -18,10 +18,44 @@ export const seedMemories = (): MemoryItem[] => [
 ];
 
 export const seedTasks = (): TaskItem[] => [
-  { id: "t1", title: "Finalize thumbnail for 'The Wow! Signal'", dueAt: todayAt(17, 0), done: false, source: "chat" },
-  { id: "t2", title: "Send media kit to NovaTech brand team", dueAt: todayAt(20, 0), done: false, source: "meeting" },
-  { id: "t3", title: "Record voiceover — Voyager Golden Record", dueAt: todayAt(11, 0, 1), done: false, source: "manual" },
-  { id: "t4", title: "Reply to collab email from SkyLabs", done: true, source: "manual" },
+  {
+    id: "t1",
+    title: "Finalize thumbnail for 'The Wow! Signal'",
+    priority: 1,
+    project: "YouTube",
+    dueAt: todayAt(17, 0),
+    remindAt: todayAt(16, 30),
+    done: false,
+    source: "chat",
+  },
+  {
+    id: "t2",
+    title: "Send media kit to NovaTech brand team",
+    priority: 1,
+    project: "Sponsors",
+    dueAt: todayAt(20, 0),
+    done: false,
+    source: "meeting:m1",
+  },
+  {
+    id: "t3",
+    title: "Record voiceover — Voyager Golden Record",
+    priority: 2,
+    project: "YouTube",
+    dueAt: todayAt(11, 0, 1),
+    repeatRule: "WEEKLY;BYDAY=TU",
+    done: false,
+    source: "note:n1",
+  },
+  {
+    id: "t4",
+    title: "Reply to collab email from SkyLabs",
+    priority: 3,
+    project: "Inbox",
+    done: true,
+    doneAt: todayAt(10, 0),
+    source: "manual",
+  },
 ];
 
 export const seedWatchlist = (): WatchItem[] => [

@@ -6,6 +6,13 @@ import { summarize as summarizeIndicators } from "@/lib/indicators";
 import { getCalendar } from "@/lib/integrations/calendar";
 import { getCalls } from "@/lib/integrations/calls";
 import { getMarket } from "@/lib/integrations/market";
+import {
+  createTask,
+  deleteTaskRecord,
+  listTasks as listTasksFromDb,
+  toggleTaskRecord,
+  updateTaskRecord,
+} from "@/lib/integrations/memory";
 import { getNotesAdapter } from "@/lib/integrations/notes";
 import { getYouTube } from "@/lib/integrations/youtube";
 import { enrichNoteWithGemini } from "@/lib/notes-enrichment";
@@ -316,16 +323,146 @@ export const TOOLS = [
 
   defineTool({
     name: "add_task",
-    description: "Add a task to the user's task list.",
+    description: "Add a task with optional due date, reminder, priority (1=high,2=medium,3=low), repeat rule, and project.",
     schema: z.object({
       title: z.string().min(2),
-      dueAt: z.string().optional(),
+      due_at: z.string().optional(),
+      remind_at: z.string().optional(),
+      priority: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+      repeat_rule: z.string().optional(),
+      project: z.string().optional(),
     }),
     needsApproval: false,
-    handler: async ({ title, dueAt }) => ({
-      added: true,
-      clientAction: { type: "add_task", title, dueAt },
+    handler: async ({ title, due_at, remind_at, priority, repeat_rule, project }) => {
+      const res = await createTask({
+        title,
+        dueAt: due_at,
+        remindAt: remind_at,
+        priority: priority ?? 2,
+        repeatRule: repeat_rule,
+        project,
+        source: "chat",
+      });
+      return {
+        added: true,
+        mode: res.mode,
+        task: res.item,
+        clientAction: { type: "add_task", title, dueAt: due_at },
+      };
+    },
+  }),
+
+  defineTool({
+    name: "list_tasks",
+    description: "List tasks filtered by view: today, upcoming, overdue, projects, or done.",
+    schema: z.object({
+      view: z.enum(["today", "upcoming", "overdue", "projects", "done"]).default("today"),
     }),
+    needsApproval: false,
+    handler: async ({ view }) => {
+      const { mode, items } = await listTasksFromDb();
+      const now = new Date();
+      const todayStr = now.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+      const filtered = items.filter((t) => {
+        if (view === "done") return t.done;
+        if (t.done) return false;
+        if (view === "projects") return Boolean(t.project);
+        if (!t.dueAt) return view === "today";
+        const dueDateStr = new Date(t.dueAt).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+        if (view === "overdue") return new Date(t.dueAt) < now && dueDateStr < todayStr;
+        if (view === "today") return dueDateStr === todayStr;
+        if (view === "upcoming") return dueDateStr > todayStr;
+        return true;
+      });
+      return { mode, view, count: filtered.length, tasks: filtered };
+    },
+  }),
+
+  defineTool({
+    name: "complete_task",
+    description: "Mark a task as completed by ID (or partial title match). Automatically creates the next occurrence if repeating.",
+    schema: z.object({
+      id: z.string().min(1),
+    }),
+    needsApproval: false,
+    handler: async ({ id }) => {
+      const { items } = await listTasksFromDb();
+      const match =
+        items.find((t) => t.id === id) ??
+        items.find((t) => !t.done && t.title.toLowerCase().includes(id.toLowerCase()));
+      const targetId = match?.id ?? id;
+      const res = await toggleTaskRecord(targetId, true);
+      return { completed: true, id: targetId, title: match?.title, nextTask: res.nextTask };
+    },
+  }),
+
+  defineTool({
+    name: "update_task",
+    description: "Update fields on an existing task.",
+    schema: z.object({
+      id: z.string().min(1),
+      fields: z.object({
+        title: z.string().optional(),
+        notes: z.string().optional(),
+        priority: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+        project: z.string().optional(),
+        due_at: z.string().optional(),
+        remind_at: z.string().optional(),
+        repeat_rule: z.string().optional(),
+      }),
+    }),
+    needsApproval: false,
+    handler: async ({ id, fields }) => {
+      const res = await updateTaskRecord(id, {
+        title: fields.title,
+        notes: fields.notes,
+        priority: fields.priority,
+        project: fields.project,
+        dueAt: fields.due_at,
+        remindAt: fields.remind_at,
+        repeatRule: fields.repeat_rule,
+      });
+      return { updated: true, mode: res.mode, id };
+    },
+  }),
+
+  defineTool({
+    name: "delete_task",
+    description: "Delete a task permanently. Always requires user approval.",
+    schema: z.object({
+      id: z.string().min(1),
+    }),
+    needsApproval: true,
+    summarizeApproval: (a) => `Delete task ${a.id}`,
+    handler: async ({ id }) => {
+      const res = await deleteTaskRecord(id);
+      return { deleted: true, mode: res.mode, id };
+    },
+  }),
+
+  defineTool({
+    name: "block_time",
+    description: "Block focus time on Google Calendar for a task (private event, popup reminder, no guests).",
+    schema: z.object({
+      task_id: z.string().min(1),
+      start: z.string().min(1),
+      minutes: z.number().int().min(15).max(480).default(60),
+    }),
+    needsApproval: false,
+    handler: async ({ task_id, start, minutes }, ctx) => {
+      const { items } = await listTasksFromDb();
+      const task = items.find((t) => t.id === task_id) ?? items.find((t) => t.title.toLowerCase().includes(task_id.toLowerCase()));
+      const startDate = new Date(start);
+      const endDate = new Date(startDate.getTime() + minutes * 60_000);
+      const cal = getCalendar(ctx?.accessToken, ctx?.refreshToken);
+      const event = cal.createEvent ? await cal.createEvent({
+        title: `Focus: ${task?.title ?? task_id}`,
+        start: startDate.toISOString(),
+        end: endDate.toISOString(),
+      }) : { ok: false, error: "Calendar createEvent unavailable" };
+      return { blocked: true, event, minutes };
+    },
   }),
 
   defineTool({
@@ -350,7 +487,7 @@ export const TOOLS = [
           brandCalls: calls.filter((c) => c.intent === "Brand deal").length,
           moves: [{ ticker: "RELIANCE", pct: 1.4 }],
         },
-        (ctx.tasks ?? []).map((t) => ({ ...t, source: "manual" as const })),
+        (ctx.tasks ?? []).map((t) => ({ ...t, priority: 2 as const, source: "manual" })),
       );
       return { briefing: text };
     },
