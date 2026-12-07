@@ -37,6 +37,11 @@ export interface GmailAdapter {
     inReplyTo?: string;
     references?: string;
   }): Promise<DraftResult>;
+  createNewDraft(input: {
+    to: string;
+    subject: string;
+    body: string;
+  }): Promise<DraftResult>;
 }
 
 /**
@@ -192,6 +197,19 @@ const mock: GmailAdapter = {
       gmailUrl: `https://mail.google.com/mail/u/0/#drafts`,
     };
   },
+  async createNewDraft({ to, subject, body }) {
+    const draftId = `demo-draft-${Date.now()}`;
+    return {
+      ok: true,
+      mode: "demo",
+      draftId,
+      threadId: "",
+      to,
+      subject,
+      body,
+      gmailUrl: `https://mail.google.com/mail/u/0/#drafts`,
+    };
+  },
 };
 
 export function isGmailScopeError(err: unknown): boolean {
@@ -336,6 +354,43 @@ export function getGmail(accessToken?: string, refreshToken?: string): GmailAdap
         subject: replySubject,
         body,
         gmailUrl: `https://mail.google.com/mail/u/0/#drafts/${threadId}`,
+      };
+    },
+    async createNewDraft({ to, subject, body }) {
+      const headerLines = [
+        `To: ${to}`,
+        `Subject: ${subject}`,
+        "Content-Type: text/plain; charset=utf-8",
+        "MIME-Version: 1.0",
+      ];
+
+      const rawMessage = `${headerLines.join("\r\n")}\r\n\r\n${body}`;
+      const encoded = Buffer.from(rawMessage, "utf-8")
+        .toString("base64")
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+
+      const res = await gmail.users.drafts.create({
+        userId: "me",
+        requestBody: {
+          message: {
+            raw: encoded,
+          },
+        },
+      });
+
+      const draftId = res.data.id ?? undefined;
+      const threadId = res.data.message?.threadId ?? "";
+      return {
+        ok: true,
+        mode: "live",
+        draftId,
+        threadId,
+        to,
+        subject,
+        body,
+        gmailUrl: `https://mail.google.com/mail/u/0/#drafts`,
       };
     },
   };

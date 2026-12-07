@@ -13,6 +13,7 @@ import {
   updateMemoryRecord,
 } from "@/lib/integrations/memory";
 import { getNotesAdapter } from "@/lib/integrations/notes";
+import { getTechNews } from "@/lib/integrations/tech-news";
 import { getYouTube } from "@/lib/integrations/youtube";
 import { pushConfigured, sendWebPush } from "@/lib/push";
 import type { Note, NoteKind, TaskItem } from "@/lib/types";
@@ -155,7 +156,7 @@ export async function generateDailyBriefing(opts?: {
   const dayEnd = new Date(now);
   dayEnd.setHours(23, 59, 59, 999);
 
-  const [yt, cal, calls, tasksRes, memRes, snapshots] = await Promise.all([
+  const [yt, cal, calls, tasksRes, memRes, snapshots, newsRes] = await Promise.all([
     getYouTube(opts?.accessToken, opts?.refreshToken).getOverview(),
     getCalendar(opts?.accessToken, opts?.refreshToken).listEvents({ from: dayStart, to: dayEnd }),
     getCalls().getCallLog(),
@@ -168,6 +169,7 @@ export async function generateDailyBriefing(opts?: {
           .catch(() => null),
       ),
     ),
+    getTechNews("all").catch(() => ({ mode: "demo" as const, items: [] })),
   ]);
 
   const topTasks = pickTopTasks(tasksRes.items, now);
@@ -192,6 +194,10 @@ export async function generateDailyBriefing(opts?: {
       m.key.toLowerCase().includes("language") && m.value.toLowerCase().includes("hinglish"),
   ) || memories.some((m) => m.value.toLowerCase().includes("hinglish"));
 
+  const topCyber = newsRes.items.filter((n) => n.category === "cyber").slice(0, 2);
+  const topTech = newsRes.items.filter((n) => n.category === "tech").slice(0, 2);
+  const cyberTechNews = [...topCyber, ...topTech].map((n) => `[${n.category}] ${n.title}`);
+
   const facts = {
     date: now.toISOString().slice(0, 10),
     calendar: cal.slice(0, 4).map((e) => `${e.title} at ${new Date(e.start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`),
@@ -201,7 +207,8 @@ export async function generateDailyBriefing(opts?: {
     watchlistBiggestMove: biggestMove
       ? `${biggestMove.ticker} (${biggestMove.changePct >= 0 ? "+" : ""}${biggestMove.changePct.toFixed(2)}%)`
       : "No market moves",
-    briefingOrder: briefingOrder ?? "calendar, tasks, youtube, calls, watchlist",
+    cyberTechNews,
+    briefingOrder: briefingOrder ?? "calendar, tasks, youtube, calls, watchlist, cyberTechNews",
   };
 
   let script = "";
@@ -240,7 +247,9 @@ export async function generateDailyBriefing(opts?: {
     const ytPart = `YouTube had ${yesterdayViews.toLocaleString()} views yesterday versus your 7-day average of ${avg7Views.toLocaleString()}.`;
     const callPart = `${missedCalls} missed calls out of ${newCalls} recent.`;
     const marketPart = `Biggest watchlist move: ${facts.watchlistBiggestMove}.`;
-    script = `${calPart} ${taskPart} ${ytPart} ${callPart} ${marketPart}`;
+    const newsPart =
+      cyberTechNews.length > 0 ? ` Cyber & Tech update: ${cyberTechNews.join("; ")}.` : "";
+    script = `${calPart} ${taskPart} ${ytPart} ${callPart} ${marketPart}${newsPart}`;
   }
 
   const adapter = getNotesAdapter();
