@@ -12,6 +12,7 @@ import { getCalendar } from "@/lib/integrations/calendar";
 import { getCalls } from "@/lib/integrations/calls";
 import { createGeminiClient, getGeminiModel } from "@/lib/integrations/gemini";
 import { getGmail, GMAIL_NOT_CONNECTED_MSG, isGmailScopeError } from "@/lib/integrations/gmail";
+import { draftLinkedInPost, publishLinkedInPost } from "@/lib/integrations/linkedin";
 import { generateReplyDraftWithAi } from "@/lib/mail-ai";
 import { getMarket } from "@/lib/integrations/market";
 import {
@@ -1043,6 +1044,33 @@ export const TOOLS = [
       if (!deleted) return { mode: adapter.mode, error: "Document not found" };
       await adapter.logAction("delete_document", { id }, { deleted: true });
       return { mode: adapter.mode, deleted: true, id };
+    },
+  }),
+
+  defineTool({
+    name: "draft_linkedin_post",
+    description: "Draft a ready-to-post LinkedIn post from a topic or an optional Smart Note.",
+    schema: z.object({
+      topic: z.string().min(2).describe("Topic or angle for the LinkedIn post"),
+      note_id: z.string().optional().describe("Optional Smart Note ID to base the post on"),
+    }),
+    needsApproval: false,
+    handler: async ({ topic, note_id }) => {
+      return await draftLinkedInPost(topic, note_id);
+    },
+  }),
+
+  defineTool({
+    name: "publish_linkedin_post",
+    description: "Publish a post to LinkedIn. Always requires user approval before posting.",
+    schema: z.object({
+      text: z.string().min(1).describe("The exact LinkedIn post text to publish"),
+    }),
+    needsApproval: true,
+    summarizeApproval: ({ text }) =>
+      `Publish LinkedIn post: "${text.length > 80 ? `${text.slice(0, 77)}...` : text}"`,
+    handler: async ({ text }) => {
+      return await publishLinkedInPost(text);
     },
   }),
 ] as const;

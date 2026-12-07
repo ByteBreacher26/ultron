@@ -26,6 +26,75 @@ function redact(input: Record<string, unknown>) {
   return Object.fromEntries(Object.entries(input).map(([k, v]) => [k, SECRET_KEYS.test(k) ? "••••" : v]));
 }
 
+function LinkedInConnectionControl() {
+  const [status, setStatus] = useState<{ connected: boolean; name?: string; mode?: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/linkedin/status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data) setStatus(data);
+      })
+      .catch(() => {});
+
+    const params = new URLSearchParams(window.location.search);
+    const li = params.get("linkedin");
+    if (li === "connected") {
+      toast("LinkedIn connected", "success");
+    } else if (li === "error") {
+      toast("LinkedIn connection failed", "error");
+    }
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (status?.connected) {
+    return (
+      <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+        <div className="min-w-0">
+          <div className="text-xs font-medium text-white">LinkedIn Connected</div>
+          <div className="truncate text-[11px] text-mist">{status.name ?? "LinkedIn Member"}</div>
+        </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              const res = await fetch("/api/linkedin/status", { method: "DELETE" });
+              if (res.ok) {
+                setStatus({ connected: false });
+                toast("LinkedIn disconnected", "success");
+              }
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? "Disconnecting..." : "Disconnect"}
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <Button
+      variant="secondary"
+      className="mt-2 w-full"
+      onClick={() => {
+        window.location.href = "/api/linkedin/auth";
+      }}
+    >
+      Connect LinkedIn
+    </Button>
+  );
+}
+
 export function SettingsView({ statuses, voicePreview }: { statuses: ServiceStatus[]; voicePreview: string | null }) {
   const settings = useUltron((s) => s.settings);
   const log = useUltron((s) => s.actionLog);
@@ -140,6 +209,7 @@ export function SettingsView({ statuses, voicePreview }: { statuses: ServiceStat
                 >
                   Connect Gmail (Read + Drafts only)
                 </Button>
+                <LinkedInConnectionControl />
               </div>
               <Toggle k="autoSpeak" label="Auto-speak replies" hint="Ultron reads every answer aloud." settings={settings} />
               <Toggle k="wakeWord" label="Wake word" hint="“Hey Ultron” while this tab is open (Phase 3)." settings={settings} />

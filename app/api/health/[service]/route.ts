@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { createGeminiClient, getGeminiModel } from "@/lib/integrations/gemini";
+import { getLinkedInStatus } from "@/lib/integrations/linkedin";
 import { listMemories } from "@/lib/integrations/memory";
 import { SERVICES, hasEnv, serviceMode, type ServiceId } from "@/lib/integrations/status";
 
@@ -69,6 +70,12 @@ async function pingService(id: ServiceId): Promise<{ ok: boolean; message: strin
         return data.ok
           ? { ok: true, message: `Connected (@${data.result?.username ?? "bot"}).` }
           : { ok: false, message: "Telegram getMe failed." };
+      }
+      case "linkedin": {
+        const status = await getLinkedInStatus();
+        return status.connected
+          ? { ok: true, message: `Connected (${status.name ?? "LinkedIn"}).` }
+          : { ok: true, message: "LinkedIn OAuth configured. Connect from Settings." };
       }
       default:
         return { ok: true, message: "Configured." };

@@ -13,6 +13,7 @@ export const SERVICES = {
   calls: { label: "Calls (Vapi / ElevenLabs Agents)", env: ["VAPI_API_KEY"], liveReady: false, phase: 6 },
   market: { label: "Market data", env: ["MARKET_API_KEY"], liveReady: true, phase: 7 },
   telegram: { label: "Telegram", env: ["TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_CHAT_ID", "TELEGRAM_WEBHOOK_SECRET"], liveReady: true, phase: 8 },
+  linkedin: { label: "LinkedIn", env: ["LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"], liveReady: true, phase: 9 },
 } as const;
 
 export type ServiceId = keyof typeof SERVICES;
