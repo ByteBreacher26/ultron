@@ -220,14 +220,25 @@ export const TOOLS = [
     }),
     needsApproval: (args) => Boolean(args.guests && args.guests.length > 0),
     summarizeApproval: (a) => `Create calendar event "${a.title}" with ${a.guests?.length ?? 0} guest(s)`,
-    handler: async ({ title, start, end, guests }, ctx) => ({
-      created: true,
-      mode: getCalendar(ctx?.accessToken, ctx?.refreshToken).mode,
-      title,
-      start,
-      end,
-      guests: guests ?? [],
-    }),
+    handler: async ({ title, start, end, guests }, ctx) => {
+      const withIst = (s: string) =>
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(s.trim()) ? `${s.trim()}+05:30` : s;
+      const normStart = withIst(start);
+      const normEnd = end ? withIst(end) : undefined;
+      const cal = getCalendar(ctx?.accessToken, ctx?.refreshToken);
+      const res = cal.createEvent
+        ? await cal.createEvent({ title, start: normStart, end: normEnd, guests })
+        : { ok: false };
+      return {
+        created: res.ok,
+        eventId: res.id,
+        mode: cal.mode,
+        title,
+        start: normStart,
+        end: normEnd,
+        guests: guests ?? [],
+      };
+    },
   }),
 
   defineTool({
