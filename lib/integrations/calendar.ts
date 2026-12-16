@@ -48,14 +48,21 @@ export function getCalendar(accessToken?: string, refreshToken?: string): Calend
       }));
     },
     async createEvent({ title, start, end, guests }) {
-      const startIso = new Date(start).toISOString();
-      const endIso = end ? new Date(end).toISOString() : new Date(new Date(start).getTime() + 30 * 60_000).toISOString();
+      const normalizeIst = (s: string) => {
+        const trimmed = s.trim();
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(trimmed)) {
+          return `${trimmed}+05:30`;
+        }
+        return trimmed;
+      };
+      const startDate = new Date(normalizeIst(start));
+      const endDate = end ? new Date(normalizeIst(end)) : new Date(startDate.getTime() + 30 * 60_000);
       const res = await cal.events.insert({
         calendarId: "primary",
         requestBody: {
           summary: title,
-          start: { dateTime: startIso },
-          end: { dateTime: endIso },
+          start: { dateTime: startDate.toISOString(), timeZone: "Asia/Kolkata" },
+          end: { dateTime: endDate.toISOString(), timeZone: "Asia/Kolkata" },
           attendees: guests?.map((email) => ({ email })),
         },
       });
