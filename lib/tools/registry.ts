@@ -16,6 +16,7 @@ import { getGmail, GMAIL_NOT_CONNECTED_MSG, isGmailScopeError } from "@/lib/inte
 import { draftLinkedInPost, publishLinkedInPost } from "@/lib/integrations/linkedin";
 import { generateReplyDraftWithAi } from "@/lib/mail-ai";
 import { getMarket } from "@/lib/integrations/market";
+import { createBot } from "@/lib/integrations/recall";
 import {
   createTask,
   deleteTaskRecord,
@@ -165,11 +166,12 @@ export const TOOLS = [
     needsApproval: true,
     summarizeApproval: (a) => `Reply to ${a.author ?? a.commentId}: "${a.replyText.slice(0, 80)}"`,
     handler: async ({ commentId, replyText }, ctx) => ({
-      posted: true,
-      mode: getYouTube(ctx?.accessToken, ctx?.refreshToken).mode,
+      posted: false,
+      mode: "demo",
+      youtubeMode: getYouTube(ctx?.accessToken, ctx?.refreshToken).mode,
       commentId,
       replyText,
-      message: "Comment reply queued/posted.",
+      note: "Live YouTube comment posting is not enabled yet (read-only YouTube scopes). Copy and paste this approved reply in YouTube Studio.",
     }),
   }),
 
@@ -185,11 +187,13 @@ export const TOOLS = [
     needsApproval: true,
     summarizeApproval: (a) => `Schedule upload "${a.title}" at ${a.publishAt}`,
     handler: async ({ title, publishAt, fileName }, ctx) => ({
-      scheduled: true,
-      mode: getYouTube(ctx?.accessToken, ctx?.refreshToken).mode,
+      scheduled: false,
+      mode: "demo",
+      youtubeMode: getYouTube(ctx?.accessToken, ctx?.refreshToken).mode,
       title,
       publishAt,
       fileName: fileName ?? "video.mp4",
+      note: "Direct video file upload from chat is not enabled yet; upload the video in YouTube Studio with this approved title and publishAt time.",
     }),
   }),
 
@@ -249,12 +253,17 @@ export const TOOLS = [
     }),
     needsApproval: true,
     summarizeApproval: (a) => `Send Ultron (AI note-taker) to ${a.meetUrl}`,
-    handler: async ({ meetUrl }, ctx) => ({
-      joined: true,
-      botName: "Ultron (AI note-taker)",
-      meetUrl,
-      status: "joining",
-    }),
+    handler: async ({ meetUrl }) => {
+      const bot = await createBot(meetUrl);
+      return {
+        joined: bot.status !== "error",
+        mode: bot.mode,
+        botId: bot.botId,
+        botName: bot.botName,
+        meetUrl,
+        status: bot.status,
+      };
+    },
   }),
 
   defineTool({
