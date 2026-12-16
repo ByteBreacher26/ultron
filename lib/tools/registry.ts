@@ -218,8 +218,8 @@ export const TOOLS = [
     description: "Create a Google Calendar event. Requires approval if guests are invited.",
     schema: z.object({
       title: z.string().min(2),
-      start: z.string().min(2),
-      end: z.string().optional(),
+      start: z.string().min(2).describe("ISO 8601 local IST datetime with +05:30 offset, e.g. 2026-12-16T21:00:00+05:30. NEVER use Z or UTC."),
+      end: z.string().optional().describe("ISO 8601 local IST datetime with +05:30 offset. NEVER use Z or UTC."),
       guests: z.array(z.string()).optional(),
     }),
     needsApproval: (args) => Boolean(args.guests && args.guests.length > 0),
